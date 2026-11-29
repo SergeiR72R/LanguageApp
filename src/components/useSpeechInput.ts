@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '../lib/store';
 import { startBrowserRecognition, transcribeWhisper, type BrowserRecognition, type Transcript } from '../lib/ai/stt';
 import { stopSpeaking } from '../lib/ai/tts';
+import { assessPronunciation, isAzureConfigured, toWav16k, type PronunciationResult } from '../lib/ai/pronunciation';
+
+/** Transcript plus, when an Azure key is set, the recording itself / its pronunciation assessment */
+export type SpeechResult = Transcript & { audio?: Blob; pron?: PronunciationResult };
 
 export type MicState = 'idle' | 'recording' | 'processing';
 
@@ -21,6 +25,9 @@ export function useSpeechInput() {
   const streamRef = useRef<MediaStream | null>(null);
   const startedAt = useRef(0);
   const useWhisper = settings.sttProvider === 'groq' && !!settings.keys.groq;
+  // with an Azure key the audio is recorded too: Azure then transcribes it and rates the pronunciation
+  const useAzure = !useWhisper && isAzureConfigured();
+  const record = useWhisper || isAzureConfigured();
 
   useEffect(
     () => () => {
@@ -35,7 +42,7 @@ export function useSpeechInput() {
     setInterim('');
     stopSpeaking();
     try {
-      if (useWhisper) {
+      if (record) {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
         streamRef.current = stream;
         const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported?.(m));
@@ -57,11 +64,11 @@ export function useSpeechInput() {
       );
       setState('idle');
     }
-  }, [useWhisper]);
+  }, [record]);
 
   /** Stop and transcribe. `prompt` helps Whisper with expected vocabulary (not used for scoring). */
   const stop = useCallback(
-    async (prompt?: string): Promise<Transcript | null> => {
+    async (prompt?: string): Promise<SpeechResult | null> => {
       setState('processing');
       try {
         if (recRef.current) {
@@ -76,9 +83,14 @@ export function useSpeechInput() {
             setError('Запись слишком короткая.');
             return null;
           }
+          if (useAzure) {
+            const pron = await assessPronunciation(await toWav16k(blob), '');
+            if (!pron.recognized) setError('Речь не распознана, попробуйте ещё раз.');
+            return pron.recognized ? { text: pron.recognized, audio: blob, pron } : null;
+          }
           const t = await transcribeWhisper(blob, prompt);
           if (!t.text) setError('Речь не распознана, попробуйте ещё раз.');
-          return t.text ? t : null;
+          return t.text ? { ...t, audio: blob } : null;
         }
         if (browserRec.current) {
           const t = await browserRec.current.stop();
@@ -95,8 +107,8 @@ export function useSpeechInput() {
         setInterim('');
       }
     },
-    [],
+    [useAzure],
   );
 
-  return { state, start, stop, interim, error, engine: useWhisper ? 'Whisper (Groq)' : 'браузер' };
+  return { state, start, stop, interim, error, engine: useWhisper ? 'Whisper (Groq)' : useAzure ? 'Azure' : 'браузер' };
 }

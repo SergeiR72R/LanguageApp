@@ -118,6 +118,8 @@ export interface ConversationTurn {
   errors?: AiError[];
   tipRu?: string;
   betterVersion?: string;
+  /** short pronunciation feedback for a spoken turn (Azure) */
+  pron?: { score: number; weak: { word: string; accuracy: number }[]; tip?: string };
 }
 
 export interface TurnResult {

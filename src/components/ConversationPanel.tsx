@@ -10,7 +10,25 @@ import {
 } from '../lib/ai/prompts';
 import { speak, stopSpeaking } from '../lib/ai/tts';
 import { SpeakButton } from './Speak';
-import { useSpeechInput } from './useSpeechInput';
+import { useSpeechInput, type SpeechResult } from './useSpeechInput';
+import { assessPronunciation, isAzureConfigured, scoreClass, tipFor, toWav16k, type PronunciationResult } from '../lib/ai/pronunciation';
+
+/** One short line about pronunciation for a spoken turn: score, up to three unclear words, one hint. */
+function shortPronunciation(t: SpeechResult): Promise<ConversationTurn['pron'] | undefined> | undefined {
+  const summarize = (r: PronunciationResult): ConversationTurn['pron'] => {
+    const weak = r.words
+      .filter((w) => w.error === 'Mispronunciation' || w.accuracy < 70)
+      .sort((a, b) => a.accuracy - b.accuracy)
+      .slice(0, 3)
+      .map((w) => ({ word: w.word, accuracy: Math.round(w.accuracy) }));
+    const worst = r.words.find((w) => w.word === weak[0]?.word);
+    const syl = worst ? [...worst.syllables].sort((a, b) => a.accuracy - b.accuracy)[0]?.grapheme : undefined;
+    return { score: Math.round(r.pron || r.accuracy), weak, tip: weak.length ? `«${weak[0].word}»: ${tipFor(weak[0].word, syl)}` : undefined };
+  };
+  if (t.pron) return Promise.resolve(summarize(t.pron));
+  if (t.audio && isAzureConfigured()) return toWav16k(t.audio).then((wav) => assessPronunciation(wav, t.text)).then(summarize);
+  return undefined;
+}
 import { ErrorList } from './WritingFeedbackView';
 import { ErrorBox, Spinner } from './ui';
 
@@ -58,18 +76,21 @@ export function ConversationPanel({
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [turns.length, busy]);
 
-  const send = async (text: string) => {
+  const send = async (text: string, pron?: Promise<ConversationTurn['pron'] | undefined>) => {
     if (!text.trim()) return;
     setErr('');
     const history: ConversationTurn[] = [...turns, { role: 'user', text: text.trim() }];
+    const idx = history.length - 1;
     setTurns(history);
+    // pronunciation feedback arrives on its own and is attached to this turn
+    void pron?.then((p) => p && setTurns((prev) => prev.map((t, i) => (i === idx ? { ...t, pron: p } : t)))).catch(() => {});
     setBusy(true);
     try {
       const r = await conversationTurn(system, history, level);
-      const withAnalysis = history.map((t, i) =>
-        i === history.length - 1 ? { ...t, errors: r.errors, betterVersion: r.betterVersion, tipRu: r.tipRu } : t,
-      );
-      setTurns([...withAnalysis, { role: 'ai', text: r.reply }]);
+      setTurns((prev) => [
+        ...prev.slice(0, history.length).map((t, i) => (i === idx ? { ...t, errors: r.errors, betterVersion: r.betterVersion, tipRu: r.tipRu } : t)),
+        { role: 'ai', text: r.reply },
+      ]);
       addMistakes(r.errors.map((e) => ({ ...e, source: 'speaking' as const, unitId })));
       logActivity({ spokenTurns: 1 });
       if (autoSpeak) speak(r.reply).catch(() => {});
@@ -83,7 +104,7 @@ export function ConversationPanel({
   const micToggle = async () => {
     if (mic.state === 'recording') {
       const t = await mic.stop(topic);
-      if (t) await send(t.text);
+      if (t) await send(t.text, shortPronunciation(t));
     } else mic.start();
   };
 
@@ -132,6 +153,25 @@ export function ConversationPanel({
             ) : (
               <>
                 <div className="de">{t.text}</div>
+                {t.pron && (
+                  <div className="pron-short tiny">
+                    🗣️ Произношение <span className={`pill ${scoreClass(t.pron.score)}`}>{t.pron.score}</span>
+                    {t.pron.weak.length ? (
+                      <>
+                        {' '}
+                        · неточно:{' '}
+                        {t.pron.weak.map((w, k) => (
+                          <span key={k} className="de">
+                            {k > 0 && ', '}«{w.word}» <SpeakButton text={w.word} rate={0.75} />
+                          </span>
+                        ))}
+                        {t.pron.tip && <div className="muted">{t.pron.tip}</div>}
+                      </>
+                    ) : (
+                      ' · хорошо 👍'
+                    )}
+                  </div>
+                )}
                 {t.errors && (
                   <div className="analysis">
                     {t.errors.length ? (
