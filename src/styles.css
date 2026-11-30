@@ -694,3 +694,9 @@ details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 .separate { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 10px; }
 .separate summary { cursor: pointer; font-weight: 600; }
 .pron-short { margin-top: 4px; padding: 4px 8px; border-radius: 8px; background: var(--surface-2); }
+.btn-speak.ready { background: #16a34a; color: #fff; border-color: #16a34a; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(22, 163, 74, 0.25); } }
+.prep-bar { height: 4px; background: var(--surface-2); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+.prep-bar span { display: block; height: 100%; background: var(--accent); transition: width 1s linear; }
+.tts-notice { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 60; width: min(680px, calc(100% - 24px)); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 14px; background: #fff7ed; color: #7c2d12; border: 1px solid #fdba74; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15); }
+@media (max-width: 760px) { .tts-notice { bottom: calc(78px + env(safe-area-inset-bottom)); } }

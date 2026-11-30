@@ -17,7 +17,9 @@ export interface Settings {
   keys: { groq: string; gemini: string; openrouter: string; custom: string; azure?: string };
   sttProvider: 'groq' | 'browser';
   sttModel: string;
-  ttsProvider: 'browser' | 'gemini';
+  ttsProvider: 'browser' | 'gemini' | 'azure';
+  azureVoice?: string;
+  azureVoiceB?: string;
   browserVoice: string;
   browserVoiceB: string;
   geminiTtsModel: string;

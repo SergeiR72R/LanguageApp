@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import type { ListeningText, ReadingText, Task, TaskItem } from '../content/types';
-import { speak, stopSpeaking } from '../lib/ai/tts';
-import { SpeakButton } from './Speak';
+import { prefetchSpeech, resumeSpeaking, speak, stopSpeaking } from '../lib/ai/tts';
+import { SpeakButton, usePrepareTimer } from './Speak';
 
 /** Answers keyed by "<prefix>.<task>.<item>": number for mc/match (-1 = none), boolean for tf. */
 export type Answers = Record<string, number | boolean>;
@@ -248,20 +248,37 @@ export function ReadingPractice({ r, prefix, onChecked }: { r: ReadingText; pref
 /** Player that limits plays like the exam (playCount) when `limit` is set. */
 export function ListeningPlayer({ l, limit }: { l: ListeningText; limit: boolean }) {
   const [plays, setPlays] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  useEffect(() => () => stopSpeaking(), []);
+  const [state, setState] = useState<'idle' | 'preparing' | 'playing' | 'blocked'>('idle');
+  const sec = usePrepareTimer(state);
   const dialog = l.kind !== 'monolog';
+  // neural voices need time for long texts: start generating as soon as the task is shown
+  useEffect(() => prefetchSpeech(l.text, { dialog }), [l.text, dialog]);
+  useEffect(() => () => stopSpeaking(), []);
   const play = async (rate?: number) => {
-    if (playing) {
+    if (state === 'blocked') {
+      setState('playing');
+      resumeSpeaking();
+      return;
+    }
+    if (state !== 'idle') {
       stopSpeaking();
       return;
     }
-    setPlaying(true);
+    setState('playing');
+    let started = false;
     try {
-      await speak(l.text, { dialog, rate });
+      await speak(l.text, {
+        dialog,
+        rate,
+        onStatus: (st) => {
+          if (st === 'playing') started = true;
+          setState(st);
+        },
+      });
     } finally {
-      setPlaying(false);
-      setPlays((p) => p + 1);
+      setState('idle');
+      // a play counts only when the sound actually started (cancelled preparation doesn't use up a play)
+      if (started) setPlays((p) => p + 1);
     }
   };
   const left = l.playCount - plays;
@@ -276,15 +293,15 @@ export function ListeningPlayer({ l, limit }: { l: ListeningText; limit: boolean
         </div>
       )}
       <div className="row wrap">
-        {limit && left <= 0 && !playing ? (
+        {limit && left <= 0 && state === 'idle' ? (
           <span className="muted">Прослушано {l.playCount}×</span>
         ) : (
-          <button type="button" className={`btn-speak big ${playing ? 'playing' : ''}`} onClick={() => play()}>
-            {playing ? '⏹ Стоп' : '🔊 Слушать'}
+          <button type="button" className={`btn-speak big ${state !== 'idle' ? 'playing' : ''} ${state === 'blocked' ? 'ready' : ''}`} onClick={() => play()}>
+            {state === 'preparing' ? `⏳ Готовлю озвучку… ${sec} с` : state === 'blocked' ? '▶ Готово — слушать' : state === 'playing' ? '⏹ Стоп' : '🔊 Слушать'}
           </button>
         )}
         {!limit && (
-          <button type="button" className="btn-speak" disabled={playing} onClick={() => play(0.75)}>
+          <button type="button" className="btn-speak" disabled={state !== 'idle'} onClick={() => play(0.75)}>
             🐢 Медленно
           </button>
         )}
@@ -292,6 +309,7 @@ export function ListeningPlayer({ l, limit }: { l: ListeningText; limit: boolean
           {limit ? `осталось прослушиваний: ${Math.max(0, left)}` : `на экзамене звучит ${l.playCount === 1 ? 'один раз' : 'два раза'}`}
         </span>
       </div>
+      {state === 'preparing' && <div className="prep-bar"><span style={{ width: `${Math.min(95, (sec / Math.max(8, l.text.length / 40)) * 100)}%` }} /></div>}
     </div>
   );
 }

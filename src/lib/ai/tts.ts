@@ -158,7 +158,10 @@ async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
     if (res.status !== 404 && res.status !== 400) break;
   }
   if (!res || !res.ok) {
-    if (res?.status === 429) throw new AiError('Лимит Gemini TTS исчерпан (429). Использую голос браузера.');
+    if (res?.status === 429) {
+      const daily = /PerDay|per day|daily/i.test(lastErr);
+      throw Object.assign(new AiError(daily ? 'Дневной лимит Gemini TTS исчерпан.' : 'Лимит Gemini TTS в минуту исчерпан.'), { quota: daily ? 'day' : 'minute' });
+    }
     if (res?.status === 400 && /API key/i.test(lastErr)) throw new AiError('Ключ Gemini не принят. Проверьте его в настройках.');
     throw new AiError(`Gemini TTS ${res?.status}: ${lastErr.slice(0, 200)}`);
   }
@@ -170,6 +173,93 @@ async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
   const url = pcmToWavUrl(part.inlineData.data, rate);
   audioCache.set(cacheKey, url);
   return url;
+}
+
+// ---------------- Azure neural voices ----------------
+
+export const AZURE_VOICES: { id: string; ru: string }[] = [
+  { id: 'de-DE-Seraphina:DragonHDLatestNeural', ru: 'Seraphina HD (жен., самая живая интонация)' },
+  { id: 'de-DE-Florian:DragonHDLatestNeural', ru: 'Florian HD (муж., самая живая интонация)' },
+  { id: 'de-DE-SeraphinaMultilingualNeural', ru: 'Seraphina (жен.)' },
+  { id: 'de-DE-KatjaNeural', ru: 'Katja (жен.)' },
+  { id: 'de-DE-AmalaNeural', ru: 'Amala (жен.)' },
+  { id: 'de-DE-LouisaNeural', ru: 'Louisa (жен.)' },
+  { id: 'de-DE-TanjaNeural', ru: 'Tanja (жен.)' },
+  { id: 'de-DE-ElkeNeural', ru: 'Elke (жен.)' },
+  { id: 'de-DE-FlorianMultilingualNeural', ru: 'Florian (муж.)' },
+  { id: 'de-DE-ConradNeural', ru: 'Conrad (муж.)' },
+  { id: 'de-DE-KillianNeural', ru: 'Killian (муж.)' },
+  { id: 'de-DE-BerndNeural', ru: 'Bernd (муж.)' },
+  { id: 'de-DE-KlausNeural', ru: 'Klaus (муж.)' },
+  { id: 'de-DE-RalfNeural', ru: 'Ralf (муж.)' },
+];
+
+const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Azure Speech TTS (same key as pronunciation assessment, region westeurope): fast even for long texts. */
+async function azureAudioUrl(text: string, dialog: boolean): Promise<string> {
+  const s = useStore.getState().settings;
+  const key = s.keys.azure?.trim();
+  if (!key) throw new AiError('Для голосов Azure нужен ключ Azure Speech (Настройки).');
+  const a = s.azureVoice || 'de-DE-SeraphinaMultilingualNeural';
+  const b = s.azureVoiceB || 'de-DE-FlorianMultilingualNeural';
+  const cacheKey = `azure|${a}|${b}|${dialog}|${text}`;
+  const cached = audioCache.get(cacheKey);
+  if (cached) return cached;
+  const extra = ['de-DE-AmalaNeural', 'de-DE-KlausNeural'];
+  const body = dialog
+    ? text
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const m = /^([ABCD]):\s*(.*)$/.exec(line);
+          const idx = m ? 'ABCD'.indexOf(m[1]) : 0;
+          const voice = [a, b, ...extra][idx] ?? a;
+          return `<voice name="${voice}">${xml(m ? m[2] : line)}<break time="350ms"/></voice>`;
+        })
+        .join('')
+    : `<voice name="${a}">${xml(text)}</voice>`;
+  let res: Response;
+  try {
+    res = await fetch('https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1', {
+      method: 'POST',
+      headers: { 'Ocp-Apim-Subscription-Key': key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3' },
+      body: `<speak version="1.0" xml:lang="de-DE">${body}</speak>`,
+    });
+  } catch {
+    throw new AiError('Нет связи с Azure TTS.');
+  }
+  if (res.status === 401 || res.status === 403) throw new AiError('Azure не принял ключ. Проверьте его в настройках.');
+  if (res.status === 429) throw new AiError('Лимит Azure TTS исчерпан (429). Использую голос браузера.');
+  if (!res.ok) throw new AiError(`Azure TTS ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  audioCache.set(cacheKey, url);
+  return url;
+}
+
+// ---------------- Notice when a neural voice fails ----------------
+
+export interface TtsNotice {
+  engine: 'gemini' | 'azure';
+  message: string;
+  /** 'day' / 'minute' for quota errors */
+  quota?: 'day' | 'minute';
+  /** which voice was used instead */
+  fallback: 'azure' | 'browser';
+}
+let notice: TtsNotice | null = null;
+const noticeListeners = new Set<(n: TtsNotice | null) => void>();
+export function getTtsNotice() {
+  return notice;
+}
+export function setTtsNotice(n: TtsNotice | null) {
+  notice = n;
+  noticeListeners.forEach((l) => l(n));
+}
+export function onTtsNotice(l: (n: TtsNotice | null) => void): () => void {
+  noticeListeners.add(l);
+  return () => void noticeListeners.delete(l);
 }
 
 // ---------------- Public API ----------------
@@ -192,6 +282,48 @@ export interface SpeakOptions {
   dialog?: boolean;
   rate?: number;
   onError?: (e: Error) => void;
+  /** 'preparing' while a neural voice generates the audio, 'playing' once sound starts */
+  onStatus?: (s: 'preparing' | 'playing' | 'blocked') => void;
+}
+
+type Engine = 'azure' | 'gemini' | 'browser';
+function engineFor(text: string, dialog: boolean): Engine {
+  const s = useStore.getState().settings;
+  if (s.ttsProvider === 'azure' && s.keys.azure?.trim()) return 'azure';
+  const moreThanTwo = dialog && /^[CD]:/m.test(text);
+  if (s.ttsProvider === 'gemini' && !!s.keys.gemini && !moreThanTwo && (!s.geminiLongOnly || dialog || text.length >= 150)) return 'gemini';
+  return 'browser';
+}
+/** In-flight and finished generations, so a click during prefetch waits for it instead of starting again. */
+const pending = new Map<string, Promise<string>>();
+function remoteUrl(engine: Engine, text: string, dialog: boolean): Promise<string> {
+  const s = useStore.getState().settings;
+  const k = `${engine}|${engine === 'azure' ? `${s.azureVoice}|${s.azureVoiceB}` : `${s.geminiVoice}|${s.geminiVoiceB}`}|${dialog}|${text}`;
+  let p = pending.get(k);
+  if (!p) {
+    p = engine === 'azure' ? azureAudioUrl(text, dialog) : geminiAudioUrl(text, dialog);
+    pending.set(k, p);
+    p.catch(() => pending.delete(k));
+  }
+  return p;
+}
+
+/** Generate a long text's audio in the background (e.g. when a listening task opens) so "play" starts instantly. */
+let prefetchChain: Promise<unknown> = Promise.resolve();
+export function prefetchSpeech(text: string, opts: { dialog?: boolean } = {}): void {
+  const engine = engineFor(text, !!opts.dialog);
+  if (engine === 'browser') return;
+  // one at a time: free tiers allow only a few requests per minute
+  prefetchChain = prefetchChain.then(() => remoteUrl(engine, text, !!opts.dialog).catch(() => {}));
+}
+
+/** Audio that the browser refused to start on its own (it was generated too long after the click). */
+let blocked: { audio: HTMLAudioElement; resolve: () => void } | null = null;
+export function resumeSpeaking(): void {
+  const b = blocked;
+  if (!b) return;
+  blocked = null;
+  b.audio.play().catch(() => b.resolve());
 }
 
 /** Speak German text with the configured engine. Resolves when finished or stopped. */
@@ -202,28 +334,42 @@ export async function speak(text: string, opts: SpeakOptions = {}): Promise<void
   const s = useStore.getState().settings;
   const rate = opts.rate ?? s.speechRate;
 
-  const moreThanTwo = !!opts.dialog && /^[CD]:/m.test(text);
-  const useGemini =
-    s.ttsProvider === 'gemini' && !!s.keys.gemini && !moreThanTwo && (!s.geminiLongOnly || !!opts.dialog || text.length >= 150);
-  if (useGemini) {
+  const first = engineFor(text, !!opts.dialog);
+  // a failing Gemini falls back to Azure (if there is a key), then to the browser voice — and says so on screen
+  const engines: Engine[] = first === 'gemini' && s.keys.azure?.trim() ? ['gemini', 'azure'] : first === 'browser' ? [] : [first];
+  for (const engine of engines) {
     try {
-      const url = await geminiAudioUrl(text, !!opts.dialog);
+      opts.onStatus?.('preparing');
+      const url = await remoteUrl(engine, text, !!opts.dialog);
       if (ctrl.signal.aborted) return;
       const audio = new Audio(url);
       audio.playbackRate = rate;
       currentAudio = audio;
       await new Promise<void>((resolve, reject) => {
         audio.onended = () => resolve();
+        audio.onplaying = () => opts.onStatus?.('playing');
         audio.onerror = () => reject(new AiError('Не удалось воспроизвести аудио'));
         ctrl.signal.addEventListener('abort', () => resolve());
-        audio.play().catch(reject);
+        audio.play().catch((e: Error) => {
+          // generated long after the click: the browser wants another click to start the sound
+          if (e.name === 'NotAllowedError') {
+            blocked = { audio, resolve };
+            opts.onStatus?.('blocked');
+          } else reject(e);
+        });
       });
+      if (engine === 'gemini' && getTtsNotice()?.engine === 'gemini') setTtsNotice(null); // Gemini works again
       return;
     } catch (e) {
-      opts.onError?.(e as Error);
-      // fall through to browser voice
+      if (ctrl.signal.aborted) return;
+      const err = e as Error & { quota?: 'day' | 'minute' };
+      opts.onError?.(err);
+      const next = engines[engines.indexOf(engine) + 1];
+      if (engine !== 'azure' || first === 'azure')
+        setTtsNotice({ engine: engine as 'gemini' | 'azure', message: err.message, quota: err.quota, fallback: next === 'azure' ? 'azure' : 'browser' });
     }
   }
+  opts.onStatus?.('playing');
 
   if (opts.dialog) {
     const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);

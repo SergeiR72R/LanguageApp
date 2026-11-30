@@ -5,7 +5,7 @@ import { separateProfiles } from '../lib/repair';
 import { isSyncEnabled, syncNow } from '../lib/sync';
 import { PROVIDERS, browserSttSupported, providerInfo } from '../lib/ai/providers';
 import { chat, listModels } from '../lib/ai/llm';
-import { germanVoices, onVoicesReady, speak } from '../lib/ai/tts';
+import { AZURE_VOICES, germanVoices, onVoicesReady, speak } from '../lib/ai/tts';
 import { Card, ErrorBox, Spinner } from '../components/ui';
 import { newProfilePrompt } from '../components/ProfileMenu';
 import { SyncPanel } from '../components/SyncPanel';
@@ -355,8 +355,40 @@ export function Settings() {
           <button className={`seg-btn ${st.ttsProvider === 'gemini' ? 'active' : ''}`} onClick={() => s.updateSettings({ ttsProvider: 'gemini' })}>
             Gemini TTS (нейроголоса)
           </button>
+          <button className={`seg-btn ${st.ttsProvider === 'azure' ? 'active' : ''}`} onClick={() => s.updateSettings({ ttsProvider: 'azure' })}>
+            Azure (быстрые нейроголоса)
+          </button>
         </div>
-        {st.ttsProvider === 'browser' ? (
+        {st.ttsProvider === 'azure' ? (
+          <>
+            <p className="muted">
+              Нейроголоса Microsoft через тот же ключ, что и оценка произношения. Длинный текст готов за 2–5 секунд, у диалогов —
+              разные голоса для каждого участника. Бесплатный тариф F0 — 500 000 символов в месяц для обычных голосов (HD-голоса могут
+              тарифицироваться отдельно). Без ключа или при ошибке звучит голос браузера.
+            </p>
+            {!st.keys.azure && <div className="info-box">Сначала вставьте ключ Azure в разделе «Оценка произношения».</div>}
+            <div className="grid-2">
+              {(['azureVoice', 'azureVoiceB'] as const).map((k, i) => (
+                <label key={k} className="field">
+                  {i === 0 ? 'Голос A (основной)' : 'Голос B (второй участник диалога)'}
+                  <select
+                    value={st[k] || (i === 0 ? 'de-DE-SeraphinaMultilingualNeural' : 'de-DE-FlorianMultilingualNeural')}
+                    onChange={(e) => s.updateSettings({ [k]: e.target.value })}
+                  >
+                    {AZURE_VOICES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.ru}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <button className="btn small" onClick={() => void speak('A: Hallo! Wie war dein Wochenende?\nB: Sehr schön, danke. Wir waren am Samstag im Kino.', { dialog: true })}>
+              🔊 Проверить голоса
+            </button>
+          </>
+        ) : st.ttsProvider === 'browser' ? (
           <>
             <p className="muted">
               Лучшие бесплатные голоса — в Microsoft Edge («… Online (Natural)») и Chrome («Google Deutsch»). Найдено немецких голосов:{' '}

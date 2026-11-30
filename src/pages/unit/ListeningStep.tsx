@@ -37,7 +37,7 @@ export function ListeningTask({
           несколько раз и в замедленном темпе.
         </p>
         <div className="row wrap">
-          <SpeakButton text={text} dialog={kind === 'dialog'} label="Слушать" className="big" />
+          <SpeakButton text={text} dialog={kind === 'dialog'} label="Слушать" className="big" prefetch />
           <SpeakButton text={text} dialog={kind === 'dialog'} rate={0.75} label="Медленно" />
         </div>
       </div>

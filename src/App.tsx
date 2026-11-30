@@ -2,6 +2,7 @@ import { HashRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { levelInfo, totalXp } from './lib/gamification';
 import { CelebrationWatcher } from './components/Celebrate';
+import { TtsNoticeBanner } from './components/TtsNoticeBanner';
 import { Compete } from './pages/Compete';
 import { AvatarPage } from './pages/AvatarPage';
 import { isSyncEnabled, startAutoSync } from './lib/sync';
@@ -206,6 +207,7 @@ export function App() {
       <div className="layout">
         <Nav />
         <CelebrationWatcher />
+        <TtsNoticeBanner />
         <main className="main">
           <ErrorBoundary>
           <FreshGuard>
