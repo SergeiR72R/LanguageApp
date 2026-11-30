@@ -384,7 +384,7 @@ export function Settings() {
                 </label>
               ))}
             </div>
-            <button className="btn small" onClick={() => void speak('A: Hallo! Wie war dein Wochenende?\nB: Sehr schön, danke. Wir waren am Samstag im Kino.', { dialog: true })}>
+            <button className="btn small" onClick={() => void speak('A: Hallo! Wie war dein Wochenende?\nB: Sehr schön, danke. Wir waren am Samstag im Kino.', { dialog: true, force: true })}>
               🔊 Проверить голоса
             </button>
           </>
@@ -429,7 +429,8 @@ export function Settings() {
             </label>
             <label className="check">
               <input type="checkbox" checked={st.geminiLongOnly} onChange={(e) => s.updateSettings({ geminiLongOnly: e.target.checked })} />
-              Экономить лимит: Gemini только для текстов аудирования и диалогов, отдельные слова и фразы — голосом браузера
+              Экономить лимит: Gemini только для текстов аудирования и диалогов, отдельные слова и фразы —{' '}
+              {st.keys.azure ? 'голосами Azure' : 'голосом браузера'}
             </label>
             <label className="field">
               Модель TTS
@@ -463,6 +464,7 @@ export function Settings() {
           className="btn"
           onClick={() =>
             speak('Guten Tag! Ich lese Ihnen die Hörtexte vor. Übung macht den Meister.', {
+              force: true,
               onError: (e) => setTest({ busy: false, msg: '', err: e.message }),
             })
           }

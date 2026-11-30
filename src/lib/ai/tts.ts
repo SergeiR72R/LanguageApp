@@ -282,17 +282,36 @@ export interface SpeakOptions {
   dialog?: boolean;
   rate?: number;
   onError?: (e: Error) => void;
+  /** always use the engine chosen in the settings (voice test), ignoring the quota-saving rules */
+  force?: boolean;
   /** 'preparing' while a neural voice generates the audio, 'playing' once sound starts */
   onStatus?: (s: 'preparing' | 'playing' | 'blocked') => void;
 }
 
 type Engine = 'azure' | 'gemini' | 'browser';
-function engineFor(text: string, dialog: boolean): Engine {
+
+/**
+ * Which voice reads this text.
+ * Gemini: long texts and dialogs of up to two speakers. What Gemini can't or shouldn't read (discussions with
+ * speakers C/D — Gemini has only two voices; short phrases when saving the quota) goes to Azure if there is a key,
+ * otherwise to the browser voice. `force` = always the chosen engine (voice test).
+ */
+function engineFor(text: string, dialog: boolean, force = false): Engine {
   const s = useStore.getState().settings;
-  if (s.ttsProvider === 'azure' && s.keys.azure?.trim()) return 'azure';
-  const moreThanTwo = dialog && /^[CD]:/m.test(text);
-  if (s.ttsProvider === 'gemini' && !!s.keys.gemini && !moreThanTwo && (!s.geminiLongOnly || dialog || text.length >= 150)) return 'gemini';
+  const azure = !!s.keys.azure?.trim();
+  if (s.ttsProvider === 'azure' && azure) return 'azure';
+  if (s.ttsProvider === 'gemini' && s.keys.gemini) {
+    const moreThanTwo = dialog && /^[CD]:/m.test(text);
+    if (moreThanTwo) return azure ? 'azure' : 'browser';
+    if (force || !s.geminiLongOnly || dialog || text.length >= 150) return 'gemini';
+    return azure ? 'azure' : 'browser';
+  }
   return 'browser';
+}
+
+/** The engine that will read a text — shown next to listening players. */
+export function voiceFor(text: string, dialog = false): Engine {
+  return engineFor(text, dialog);
 }
 /** In-flight and finished generations, so a click during prefetch waits for it instead of starting again. */
 const pending = new Map<string, Promise<string>>();
@@ -334,7 +353,7 @@ export async function speak(text: string, opts: SpeakOptions = {}): Promise<void
   const s = useStore.getState().settings;
   const rate = opts.rate ?? s.speechRate;
 
-  const first = engineFor(text, !!opts.dialog);
+  const first = engineFor(text, !!opts.dialog, opts.force);
   // a failing Gemini falls back to Azure (if there is a key), then to the browser voice — and says so on screen
   const engines: Engine[] = first === 'gemini' && s.keys.azure?.trim() ? ['gemini', 'azure'] : first === 'browser' ? [] : [first];
   for (const engine of engines) {

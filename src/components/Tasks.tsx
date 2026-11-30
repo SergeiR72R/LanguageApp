@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import type { ListeningText, ReadingText, Task, TaskItem } from '../content/types';
-import { prefetchSpeech, resumeSpeaking, speak, stopSpeaking } from '../lib/ai/tts';
+import { prefetchSpeech, resumeSpeaking, speak, stopSpeaking, voiceFor } from '../lib/ai/tts';
 import { SpeakButton, usePrepareTimer } from './Speak';
 
 /** Answers keyed by "<prefix>.<task>.<item>": number for mc/match (-1 = none), boolean for tf. */
@@ -306,7 +306,8 @@ export function ListeningPlayer({ l, limit }: { l: ListeningText; limit: boolean
           </button>
         )}
         <span className="tiny muted">
-          {limit ? `осталось прослушиваний: ${Math.max(0, left)}` : `на экзамене звучит ${l.playCount === 1 ? 'один раз' : 'два раза'}`}
+          {limit ? `осталось прослушиваний: ${Math.max(0, left)}` : `на экзамене звучит ${l.playCount === 1 ? 'один раз' : 'два раза'}`} ·{' '}
+          {{ gemini: 'голос Gemini', azure: 'голос Azure', browser: 'голос браузера' }[voiceFor(l.text, dialog)]}
         </span>
       </div>
       {state === 'preparing' && <div className="prep-bar"><span style={{ width: `${Math.min(95, (sec / Math.max(8, l.text.length / 40)) * 100)}%` }} /></div>}
