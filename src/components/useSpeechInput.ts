@@ -88,7 +88,16 @@ export function useSpeechInput() {
             if (!pron.recognized) setError('Речь не распознана, попробуйте ещё раз.');
             return pron.recognized ? { text: pron.recognized, audio: blob, pron } : null;
           }
-          const t = await transcribeWhisper(blob, prompt);
+          let t: Transcript;
+          try {
+            t = await transcribeWhisper(blob, prompt);
+          } catch (e) {
+            // Whisper heard another language: Azure recognises German only (language fixed to de-DE)
+            if (!(e as { notGerman?: boolean }).notGerman || !isAzureConfigured()) throw e;
+            const pron = await assessPronunciation(await toWav16k(blob), '');
+            t = { text: pron.recognized };
+            if (t.text) return { ...t, audio: blob, pron };
+          }
           if (!t.text) setError('Речь не распознана, попробуйте ещё раз.');
           return t.text ? { ...t, audio: blob } : null;
         }

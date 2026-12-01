@@ -18,18 +18,47 @@ function extFor(type: string): string {
   return 'webm';
 }
 
-/** Speech-to-text with Groq Whisper (OpenAI-compatible endpoint). */
+/**
+ * Is this a German transcript? Whisper sometimes answers in another language (Cyrillic, English…) even with
+ * language=de — e.g. with a strong accent or a non-German prompt.
+ */
+export function looksGerman(text: string): boolean {
+  const letters = text.replace(/[^\p{L}]/gu, '');
+  if (!letters) return true;
+  if (/[\u0400-\u04FF]/.test(text)) return false; // Cyrillic
+  const latin = letters.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length;
+  if (latin / letters.length < 0.9) return false;
+  // typical Whisper hallucinations in other languages for silence / unclear audio
+  return !/^(thank you|thanks for watching|you|bye|merci|gracias)[.!]*$/i.test(text.trim());
+}
+
+/** Only German prompts: a Russian topic title in the prompt makes Whisper switch languages. */
+function germanPrompt(prompt?: string): string {
+  const base = 'Ein Gespräch auf Deutsch.';
+  return prompt && looksGerman(prompt) ? `${base} ${prompt}`.slice(0, 600) : base;
+}
+
+/** Speech-to-text with Groq Whisper (OpenAI-compatible endpoint), German only. */
 export async function transcribeWhisper(audio: Blob, prompt?: string): Promise<Transcript> {
+  const first = await whisperOnce(audio, prompt, useStore.getState().settings.sttModel || 'whisper-large-v3-turbo');
+  if (looksGerman(first.text)) return first;
+  // not German: once more with the larger model, which keeps to the requested language better
+  const second = await whisperOnce(audio, prompt, 'whisper-large-v3').catch(() => first);
+  if (looksGerman(second.text)) return second;
+  throw Object.assign(new AiError('Речь распознана не как немецкая. Скажите ещё раз, чуть медленнее и ближе к микрофону.'), { notGerman: true });
+}
+
+async function whisperOnce(audio: Blob, prompt: string | undefined, model: string): Promise<Transcript> {
   const s = useStore.getState().settings;
   const key = s.keys.groq;
   if (!key) throw new AiError('Для распознавания речи через Whisper нужен бесплатный ключ Groq (Настройки).');
   const form = new FormData();
   form.append('file', audio, `speech.${extFor(audio.type)}`);
-  form.append('model', s.sttModel || 'whisper-large-v3-turbo');
+  form.append('model', model);
   form.append('language', 'de');
   form.append('response_format', 'verbose_json');
   form.append('temperature', '0');
-  if (prompt) form.append('prompt', prompt.slice(0, 600));
+  form.append('prompt', germanPrompt(prompt));
   const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}` },
