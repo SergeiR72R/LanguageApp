@@ -3,7 +3,7 @@ import { MISTAKE_CATEGORIES, type MistakeCategory } from '../store';
 import { chat, chatJson, type ChatMessage } from './llm';
 import { structuralProblem } from '../exerciseCheck';
 import { correctionHunks, isCovered } from '../textDiff';
-import { checkAnswer } from '../grading';
+import { checkAnswer, normalize } from '../grading';
 
 const CATS = MISTAKE_CATEGORIES.join(' | ');
 
@@ -337,7 +337,8 @@ const EXERCISE_FORMAT = `Formate (genau eines pro Übung):
 {"type":"choice","prompt":"Satz mit ___","options":["a","b","c","d"],"answer":Index,"explanationRu":"..."}
 {"type":"gap","prompt":"Satz mit genau einem ___","answers":["richtige Lösung","Alternative"],"hintRu":"Hinweis","explanationRu":"..."}
 {"type":"transform","instructionRu":"Anweisung auf Russisch","prompt":"Ausgangssatz","answers":["vollständiger korrekter Satz.","Variante."],"explanationRu":"..."}
-{"type":"order","words":["Wörter","in","RICHTIGER","Reihenfolge."],"translationRu":"Übersetzung","explanationRu":"..."}`;
+{"type":"order","words":["Wörter","in","RICHTIGER","Reihenfolge."],"translationRu":"Übersetzung","explanationRu":"..."}
+Bei "order": "words" exakt in der richtigen Reihenfolge, erstes Wort großgeschrieben, Satzzeichen am letzten Wort; die Erklärung nennt genau diesen Satz.`;
 
 function sanitizeExercises(list: unknown): Exercise[] {
   if (!Array.isArray(list)) return [];
@@ -350,8 +351,13 @@ function sanitizeExercises(list: unknown): Exercise[] {
       out.push({ type: 'gap', prompt: String(e.prompt), answers: e.answers.map(String), hintRu: e.hintRu ? String(e.hintRu) : undefined, explanationRu });
     else if (e.type === 'transform' && Array.isArray(e.answers))
       out.push({ type: 'transform', instructionRu: String(e.instructionRu ?? ''), prompt: String(e.prompt), answers: e.answers.map(String), explanationRu });
-    else if (e.type === 'order' && Array.isArray(e.words) && e.words.length >= 3)
-      out.push({ type: 'order', words: e.words.map(String), translationRu: String(e.translationRu ?? ''), explanationRu });
+    else if (e.type === 'order' && Array.isArray(e.words) && e.words.length >= 3) {
+      // a sentence starts with a capital letter and ends with punctuation (the check ignores case and punctuation)
+      const words = e.words.map((w) => String(w).trim()).filter(Boolean);
+      words[0] = words[0].charAt(0).toUpperCase() + words[0].slice(1);
+      if (!/[.!?]$/.test(words[words.length - 1])) words[words.length - 1] += '.';
+      out.push({ type: 'order', words, translationRu: String(e.translationRu ?? ''), explanationRu });
+    }
   }
   return out.filter((ex) => !structuralProblem(ex));
 }
@@ -366,9 +372,10 @@ export async function verifyExercises(level: Level, list: Exercise[]): Promise<E
     if (ex.type === 'choice') return { i, type: 'choice', sentence: ex.prompt, options: ex.options };
     if (ex.type === 'gap') return { i, type: 'gap', sentence: ex.prompt };
     if (ex.type === 'transform') return { i, type: 'check', task: ex.instructionRu, source: ex.prompt, proposed: ex.answers[0] };
-    return { i, type: 'check', task: 'Ist dieser Satz grammatisch korrekt und natürlich?', proposed: ex.words.join(' ') };
+    // word order: the solver builds the sentence itself and names every correct order
+    return { i, type: 'order', words: [...ex.words].sort(() => Math.random() - 0.5), meaning: ex.translationRu };
   });
-  const r = await chatJson<{ results: { i: number; answer?: number | string; correct?: boolean }[] }>(
+  const r = await chatJson<{ results: { i: number; answer?: number | string; correct?: boolean; orders?: string[] }[] }>(
     [
       {
         role: 'system',
@@ -376,7 +383,8 @@ export async function verifyExercises(level: Level, list: Exercise[]): Promise<E
 - "choice": Welche Option (Index ab 0) passt grammatisch korrekt in die Lücke ___? Achte darauf, dass im Satz nach dem Einsetzen kein Wort doppelt steht.
 - "gap": Welches Wort / welche Wörter gehören in die Lücke ___? Gib nur den Lückentext zurück.
 - "check": Ist "proposed" eine korrekte Lösung der Aufgabe (bzw. ein korrekter, natürlicher deutscher Satz)? true/false.
-Antworte NUR mit JSON: {"results":[{"i":0,"answer":2},{"i":1,"answer":"hat"},{"i":2,"correct":true}]}`,
+- "order": Bilde aus ALLEN Wörtern einen korrekten Satz mit der Bedeutung "meaning". Gib in "orders" ALLE grammatisch korrekten und natürlichen Wortfolgen an (z. B. auch mit Zeitangabe oder Ortsangabe am Satzanfang), höchstens 4.
+Antworte NUR mit JSON: {"results":[{"i":0,"answer":2},{"i":1,"answer":"hat"},{"i":2,"correct":true},{"i":3,"orders":["Ich wohne im ersten Stock.","Im ersten Stock wohne ich."]}]}`,
       },
       { role: 'user', content: JSON.stringify(tasks) },
     ],
@@ -384,13 +392,23 @@ Antworte NUR mit JSON: {"results":[{"i":0,"answer":2},{"i":1,"answer":"hat"},{"i
     'medium',
   );
   const byI = new Map((r.results ?? []).map((x) => [Number(x.i), x]));
-  return list.filter((ex, i) => {
+  const out: Exercise[] = [];
+  list.forEach((ex, i) => {
     const v = byI.get(i);
-    if (!v) return false;
-    if (ex.type === 'choice') return Number(v.answer) === ex.answer;
-    if (ex.type === 'gap') return typeof v.answer === 'string' && checkAnswer(v.answer, ex.answers) !== 'wrong';
-    return v.correct === true;
+    if (!v) return;
+    if (ex.type === 'choice') {
+      if (Number(v.answer) === ex.answer) out.push(ex);
+    } else if (ex.type === 'gap') {
+      if (typeof v.answer === 'string' && checkAnswer(v.answer, ex.answers) !== 'wrong') out.push(ex);
+    } else if (ex.type === 'order') {
+      // keep only if the key is one of the correct orders; all other correct orders are accepted too
+      const key = normalize(ex.words.join(' '));
+      const same = (s: string) => normalize(s).split(' ').sort().join(' ') === key.split(' ').sort().join(' ');
+      const orders = (Array.isArray(v.orders) ? v.orders.map(String) : []).filter(same);
+      if (orders.some((o) => normalize(o) === key)) out.push({ ...ex, alternatives: orders.filter((o) => normalize(o) !== key) });
+    } else if (v.correct === true) out.push(ex);
   });
+  return out;
 }
 
 /** Generate, filter structurally, verify independently; keeps `count` good exercises. */

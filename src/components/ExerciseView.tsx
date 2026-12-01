@@ -92,7 +92,8 @@ export function ExerciseView({ ex, onDone, seed }: { ex: Exercise; onDone: (o: E
   const check = () => {
     let r: CheckResult;
     if (ex.type === 'choice') r = choice === ex.answer ? 'correct' : 'wrong';
-    else if (ex.type === 'order') r = normalize(given()) === normalize(ex.words.join(' ')) ? 'correct' : 'wrong';
+    else if (ex.type === 'order')
+      r = [ex.words.join(' '), ...(ex.alternatives ?? [])].some((s) => normalize(s) === normalize(given())) ? 'correct' : 'wrong';
     else r = checkAnswer(text, ex.answers);
     setResult(r);
     if (r === 'correct') {
@@ -243,6 +244,9 @@ export function ExerciseView({ ex, onDone, seed }: { ex: Exercise; onDone: (o: E
           ) : null}
           {(ex.type === 'gap' || ex.type === 'transform') && ex.answers.length > 1 && (
             <div className="tiny muted">Также принимается: {ex.answers.slice(1).join(' · ')}</div>
+          )}
+          {ex.type === 'order' && !!ex.alternatives?.length && (
+            <div className="tiny muted">Также верно: {ex.alternatives.join(' · ')}</div>
           )}
           <div className="explain">{ex.explanationRu}</div>
           <div className="row">

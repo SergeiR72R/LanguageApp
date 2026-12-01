@@ -40,3 +40,28 @@ it('drops AI exercises with a structurally wrong key or a key the blind solver d
   expect(out).toHaveLength(1);
   expect(out[0].type).toBe('gap');
 });
+
+it('word order: keeps the exercise only if its key is a correct order and accepts the other correct orders', async () => {
+  useStore.getState().setKey('groq', 'gsk_test');
+  const generated = {
+    exercises: [
+      // key with inversion, written in lower case without punctuation — as the model did
+      { type: 'order', words: ['im', 'ersten', 'Stock', 'wohne', 'ich'], translationRu: 'Я живу на первом этаже.', explanationRu: 'Ich wohne im ersten Stock.' },
+      // a key that is not a correct sentence at all
+      { type: 'order', words: ['wohne', 'ich', 'Stock', 'im', 'ersten'], translationRu: 'Я живу на первом этаже.', explanationRu: 'x' },
+    ],
+  };
+  vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+    const sys: string = JSON.parse(init.body).messages[0].content;
+    const orders = ['Ich wohne im ersten Stock.', 'Im ersten Stock wohne ich.'];
+    const content = sys.includes('Löse die Aufgaben') ? JSON.stringify({ results: [{ i: 0, orders }, { i: 1, orders }] }) : JSON.stringify(generated);
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+  });
+  const out = await generateExercises({ level: 'A2', topic: 'Wortstellung', count: 8 });
+  expect(out).toHaveLength(1);
+  const ex = out[0];
+  if (ex.type !== 'order') throw new Error('order expected');
+  expect(ex.words[0]).toBe('Im');
+  expect(ex.words[4]).toBe('ich.');
+  expect(ex.alternatives).toEqual(['Ich wohne im ersten Stock.']);
+});

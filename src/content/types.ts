@@ -54,6 +54,8 @@ export interface OrderExercise {
   type: 'order';
   /** Words/chunks of the correct sentence IN CORRECT ORDER (app shuffles). Punctuation attached to last word. */
   words: string[];
+  /** other fully correct orders (e.g. with the time phrase first) — accepted as well */
+  alternatives?: string[];
   translationRu: string;
   explanationRu: string;
 }
