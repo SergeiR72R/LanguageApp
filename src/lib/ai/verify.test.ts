@@ -65,3 +65,24 @@ it('word order: keeps the exercise only if its key is a correct order and accept
   expect(ex.words[4]).toBe('ich.');
   expect(ex.alternatives).toEqual(['Ich wohne im ersten Stock.']);
 });
+
+it('transform: drops "correct the error" tasks without an error and keys the solver disagrees with', async () => {
+  useStore.getState().setKey('groq', 'gsk_test');
+  const generated = {
+    exercises: [
+      { type: 'transform', instructionRu: 'Исправьте род существительного и артикль.', prompt: 'ein großer Tisch', answers: ['eine große Tafel.'], explanationRu: 'x' },
+      { type: 'transform', instructionRu: 'Исправьте артикль.', prompt: 'ein großes Tisch', answers: ['ein großer Tisch'], explanationRu: 'der Tisch' },
+      { type: 'transform', instructionRu: 'Переделайте в пассив.', prompt: 'Man baut das Haus.', answers: ['Das Haus baut.'], explanationRu: 'wrong key' },
+    ],
+  };
+  vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+    const sys: string = JSON.parse(init.body).messages[0].content;
+    const content = sys.includes('Löse die Aufgaben')
+      ? JSON.stringify({ results: [{ i: 0, valid: false }, { i: 1, valid: true, answer: 'ein großer Tisch' }, { i: 2, valid: true, answer: 'Das Haus wird gebaut.' }] })
+      : JSON.stringify(generated);
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+  });
+  const out = await generateExercises({ level: 'A2', topic: 'Adjektive', count: 8 });
+  expect(out).toHaveLength(1);
+  expect(out[0].type === 'transform' && out[0].prompt).toBe('ein großes Tisch');
+});

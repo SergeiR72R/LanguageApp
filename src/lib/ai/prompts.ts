@@ -338,6 +338,7 @@ const EXERCISE_FORMAT = `Formate (genau eines pro Übung):
 {"type":"gap","prompt":"Satz mit genau einem ___","answers":["richtige Lösung","Alternative"],"hintRu":"Hinweis","explanationRu":"..."}
 {"type":"transform","instructionRu":"Anweisung auf Russisch","prompt":"Ausgangssatz","answers":["vollständiger korrekter Satz.","Variante."],"explanationRu":"..."}
 {"type":"order","words":["Wörter","in","RICHTIGER","Reihenfolge."],"translationRu":"Übersetzung","explanationRu":"..."}
+Bei "transform": die Lösung ergibt sich eindeutig aus der Anweisung; bei "Исправьте …" enthält der Ausgangssatz wirklich einen Fehler.
 Bei "order": "words" exakt in der richtigen Reihenfolge, erstes Wort großgeschrieben, Satzzeichen am letzten Wort; die Erklärung nennt genau diesen Satz.`;
 
 function sanitizeExercises(list: unknown): Exercise[] {
@@ -371,11 +372,12 @@ export async function verifyExercises(level: Level, list: Exercise[]): Promise<E
   const tasks = list.map((ex, i) => {
     if (ex.type === 'choice') return { i, type: 'choice', sentence: ex.prompt, options: ex.options };
     if (ex.type === 'gap') return { i, type: 'gap', sentence: ex.prompt };
-    if (ex.type === 'transform') return { i, type: 'check', task: ex.instructionRu, source: ex.prompt, proposed: ex.answers[0] };
+    // transformations: the solver does the task itself (without the key) and says whether it makes sense
+    if (ex.type === 'transform') return { i, type: 'transform', task: ex.instructionRu, source: ex.prompt };
     // word order: the solver builds the sentence itself and names every correct order
     return { i, type: 'order', words: [...ex.words].sort(() => Math.random() - 0.5), meaning: ex.translationRu };
   });
-  const r = await chatJson<{ results: { i: number; answer?: number | string; correct?: boolean; orders?: string[] }[] }>(
+  const r = await chatJson<{ results: { i: number; answer?: number | string; correct?: boolean; orders?: string[]; valid?: boolean }[] }>(
     [
       {
         role: 'system',
@@ -383,8 +385,9 @@ export async function verifyExercises(level: Level, list: Exercise[]): Promise<E
 - "choice": Welche Option (Index ab 0) passt grammatisch korrekt in die Lücke ___? Achte darauf, dass im Satz nach dem Einsetzen kein Wort doppelt steht.
 - "gap": Welches Wort / welche Wörter gehören in die Lücke ___? Gib nur den Lückentext zurück.
 - "check": Ist "proposed" eine korrekte Lösung der Aufgabe (bzw. ein korrekter, natürlicher deutscher Satz)? true/false.
+- "transform": Führe die Anweisung "task" (Russisch) am Satz "source" aus und gib in "answer" den vollständigen Ergebnissatz. Wenn die Aufgabe keinen Sinn ergibt (z. B. "korrigiere den Fehler", aber "source" ist schon korrekt; oder man müsste ein Wort durch ein ganz anderes Wort ersetzen), gib "valid": false.
 - "order": Bilde aus ALLEN Wörtern einen korrekten Satz mit der Bedeutung "meaning". Gib in "orders" ALLE grammatisch korrekten und natürlichen Wortfolgen an (z. B. auch mit Zeitangabe oder Ortsangabe am Satzanfang), höchstens 4.
-Antworte NUR mit JSON: {"results":[{"i":0,"answer":2},{"i":1,"answer":"hat"},{"i":2,"correct":true},{"i":3,"orders":["Ich wohne im ersten Stock.","Im ersten Stock wohne ich."]}]}`,
+Antworte NUR mit JSON: {"results":[{"i":0,"answer":2},{"i":1,"answer":"hat"},{"i":2,"correct":true},{"i":3,"orders":["Ich wohne im ersten Stock.","Im ersten Stock wohne ich."]},{"i":4,"valid":true,"answer":"Das Haus wird gebaut."}]}`,
       },
       { role: 'user', content: JSON.stringify(tasks) },
     ],
@@ -406,6 +409,9 @@ Antworte NUR mit JSON: {"results":[{"i":0,"answer":2},{"i":1,"answer":"hat"},{"i
       const same = (s: string) => normalize(s).split(' ').sort().join(' ') === key.split(' ').sort().join(' ');
       const orders = (Array.isArray(v.orders) ? v.orders.map(String) : []).filter(same);
       if (orders.some((o) => normalize(o) === key)) out.push({ ...ex, alternatives: orders.filter((o) => normalize(o) !== key) });
+    } else if (ex.type === 'transform') {
+      // the solver's own result must match the key; a task without a sensible answer is dropped
+      if (v.valid !== false && typeof v.answer === 'string' && checkAnswer(v.answer, ex.answers) !== 'wrong') out.push(ex);
     } else if (v.correct === true) out.push(ex);
   });
   return out;
@@ -469,7 +475,8 @@ async function generateMistakeDrillRaw(mistakes: { original: string; correction:
     [
       {
         role: 'system',
-        content: `Du bist Deutschlehrer. Der Lernende (Russisch, Niveau ${level}) macht wiederholt die unten aufgeführten Fehler. Erstelle 14 gezielte Übungen, die genau diese Fehlermuster trainieren (nicht dieselben Sätze kopieren). Alle Sätze 100% korrekt. Antworte NUR mit JSON: {"exercises":[...]}.
+        content: `Du bist Deutschlehrer. Der Lernende (Russisch, Niveau ${level}) macht wiederholt die unten aufgeführten Fehler. Erstelle 14 gezielte Übungen, die genau diese Fehlermuster trainieren (nicht dieselben Sätze kopieren). Alle Sätze 100% korrekt.
+Korrekturaufgaben ("transform" mit "Исправьте …"): der Ausgangssatz enthält GENAU den trainierten Fehler, die Lösung ändert nur die fehlerhafte Form — niemals ein Wort durch ein anderes Wort mit anderer Bedeutung ersetzen. Antworte NUR mit JSON: {"exercises":[...]}.
 ${EXERCISE_FORMAT}`,
       },
       { role: 'user', content: mistakes.map((m) => `[${m.category}] ${m.original} → ${m.correction}`).join('\n') },
