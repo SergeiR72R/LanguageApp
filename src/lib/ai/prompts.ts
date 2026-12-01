@@ -44,27 +44,35 @@ async function completeErrors(text: string, corrected: string, described: AiErro
   const missing = correctionHunks(text, corrected).filter((h) => !isCovered(h, described));
   let extra: AiError[] = [];
   if (missing.length) {
+    let notes: { i?: number; category?: string; ruleRu?: string; explanationRu?: string }[] = [];
     try {
-      const r = await chatJson<{ errors?: unknown }>(
+      const r = await chatJson<{ items?: typeof notes }>(
         [
           {
             role: 'system',
-            content: `Du bist Deutschlehrer für russischsprachige Lernende (Niveau ${level}). Zu jeder Korrektur unten (Original → korrigiert) erkläre kurz den Fehler.
-Übernimm "original" und "correction" wörtlich. "ruleRu": Regel in wenigen Worten auf Russisch; "explanationRu": 1–2 Sätze auf Russisch.
-Antworte NUR mit JSON: {"errors":[{"original":"...","correction":"...","category":"${CATS}","ruleRu":"...","explanationRu":"..."}]}`,
+            content: `Du bist Deutschlehrer für russischsprachige Lernende (Niveau ${level}). Zu jeder nummerierten Korrektur (Original → korrigiert) erkläre kurz, was falsch war.
+"ruleRu": die Regel in wenigen Worten auf Russisch; "explanationRu": 1–2 Sätze auf Russisch; "category": eine aus ${CATS}.
+Antworte NUR mit JSON: {"items":[{"i":Nummer,"category":"...","ruleRu":"...","explanationRu":"..."}]} — für JEDE Nummer genau ein Eintrag.`,
           },
           { role: 'user', content: missing.map((h, i) => `${i + 1}. ${h.original} → ${h.correction}`).join('\n') },
         ],
         0.2,
       );
-      extra = sanitizeErrors(r.errors);
+      notes = Array.isArray(r.items) ? r.items : [];
     } catch {
       /* the corrections are still shown, without an explanation */
     }
-    // anything the second request skipped is still listed
-    for (const h of missing)
-      if (!isCovered(h, extra))
-        extra.push({ original: h.original, correction: h.correction, category: 'Sonstiges', ruleRu: '', explanationRu: 'Исправление из проверенного варианта текста.' } as AiError);
+    extra = missing.map((h, i) => {
+      const n = notes.find((x) => Number(x.i) === i + 1);
+      const category = (MISTAKE_CATEGORIES as string[]).includes(String(n?.category)) ? (n!.category as MistakeCategory) : 'Sonstiges';
+      return {
+        original: h.original,
+        correction: h.correction,
+        category,
+        ruleRu: n?.ruleRu ? String(n.ruleRu) : '',
+        explanationRu: n?.explanationRu ? String(n.explanationRu) : 'Пояснение не пришло — нажмите «Проверить снова», чтобы получить его.',
+      };
+    });
   }
   // in the order of the text
   const at = (e: AiError) => {

@@ -36,16 +36,12 @@ function align(a: string[], b: string[]): [number, number][] {
   return pairs;
 }
 
-/**
- * Changed fragments, merged when they are at most one word apart.
- * Pure punctuation changes are ignored (they are listed only when the AI mentions them itself).
- */
-export function correctionHunks(original: string, corrected: string): Hunk[] {
-  const a = tokens(original);
-  const b = tokens(corrected);
-  if (!a.length || !b.length || a.length * b.length > 400_000) return [];
+type Span = { a0: number; a1: number; b0: number; b1: number };
+
+/** Word diff of one sentence pair; offsets are added to get positions in the whole text. */
+function sentenceHunks(a: string[], b: string[], ao: number, bo: number): Span[] {
   const pairs = [...align(a, b), [a.length, b.length] as [number, number]];
-  const raw: { a0: number; a1: number; b0: number; b1: number }[] = [];
+  const raw: Span[] = [];
   let pi = 0;
   let pj = 0;
   for (const [i, j] of pairs) {
@@ -53,16 +49,27 @@ export function correctionHunks(original: string, corrected: string): Hunk[] {
     pi = i + 1;
     pj = j + 1;
   }
-  // merge neighbours separated by a single unchanged word ("meines groseß Bild and" → one fragment)
-  const merged: typeof raw = [];
-  for (const h of raw) {
-    const last = merged[merged.length - 1];
-    const sentenceEnd = last && a.slice(last.a0, h.a0).some((w) => /[.!?]$/.test(w));
-    if (last && !sentenceEnd && h.a0 - last.a1 <= 1 && h.b0 - last.b1 <= 1 && h.a1 - last.a0 <= 6) Object.assign(last, { a1: h.a1, b1: h.b1 });
-    else merged.push({ ...h });
+  // a word that left one place and reappeared in another = word order: show the whole stretch as one correction
+  const low = (w: string) => core(w).toLowerCase();
+  const removed = (h: Span) => new Set(a.slice(h.a0, h.a1).map(low));
+  const inserted = (h: Span) => new Set(b.slice(h.b0, h.b1).map(low));
+  let merged: Span[] = [...raw];
+  for (let changed = true; changed; ) {
+    changed = false;
+    outer: for (let x = 0; x < merged.length; x++)
+      for (let y = x + 1; y < merged.length; y++) {
+        const [p, q] = [merged[x], merged[y]];
+        const moved = [...removed(p)].some((w) => inserted(q).has(w)) || [...removed(q)].some((w) => inserted(p).has(w));
+        const close = q.a0 - p.a1 <= 1 && q.b0 - p.b1 <= 1 && q.a1 - p.a0 <= 6;
+        if (moved || close) {
+          merged = [...merged.slice(0, x), { a0: p.a0, a1: q.a1, b0: p.b0, b1: q.b1 }, ...merged.slice(x + 1, y), ...merged.slice(y + 1)].filter((h, k, arr) => !(k > x && h.a0 >= p.a0 && h.a1 <= q.a1 && arr.indexOf(h) !== x));
+          changed = true;
+          break outer;
+        }
+      }
   }
   return merged.map((h) => {
-    // pure insertion/deletion: show one word of context so the fragment can be found in the text
+    // pure insertion/deletion: one word of context so the fragment can be found in the text
     let { a0, a1, b0, b1 } = h;
     if (a0 === a1 || b0 === b1) {
       if (a0 > 0 && b0 > 0) {
@@ -73,8 +80,44 @@ export function correctionHunks(original: string, corrected: string): Hunk[] {
         b1++;
       }
     }
-    return { original: a.slice(a0, a1).join(' '), correction: b.slice(b0, b1).join(' '), pos: h.a0 };
+    return { a0: a0 + ao, a1: a1 + ao, b0: b0 + bo, b1: b1 + bo };
   });
+}
+
+const sentences = (words: string[]) => {
+  const out: string[][] = [[]];
+  for (const w of words) {
+    out[out.length - 1].push(w);
+    if (/[.!?…]["»“)]?$/.test(w)) out.push([]);
+  }
+  return out.filter((x) => x.length);
+};
+
+/**
+ * Changed fragments between the learner's text and the corrected version, sentence by sentence
+ * (a correction never spans two sentences; moved words make one correction).
+ */
+export function correctionHunks(original: string, corrected: string): Hunk[] {
+  const a = tokens(original);
+  const b = tokens(corrected);
+  if (!a.length || !b.length || a.length * b.length > 400_000) return [];
+  const sa = sentences(a);
+  const sb = sentences(b);
+  // same number of sentences: compare them pairwise; otherwise the whole text at once
+  const pairs: [string[], string[]][] = sa.length === sb.length ? sa.map((x, i) => [x, sb[i]]) : [[a, b]];
+  const out: Hunk[] = [];
+  let ao = 0;
+  let bo = 0;
+  for (const [x, y] of pairs) {
+    for (const h of sentenceHunks(x, y, ao, bo)) {
+      const original = a.slice(h.a0, h.a1).join(' ');
+      const correction = b.slice(h.b0, h.b1).join(' ');
+      if (original.replace(/[^\p{L}\p{N}]/gu, '') !== correction.replace(/[^\p{L}\p{N}]/gu, '')) out.push({ original, correction, pos: h.a0 });
+    }
+    ao += x.length;
+    bo += y.length;
+  }
+  return out;
 }
 
 const norm = (t: string) =>

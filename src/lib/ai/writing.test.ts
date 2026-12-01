@@ -35,14 +35,9 @@ it('lists every correction even when the model describes only a few', async () =
           { original: 'zehr', correction: 'sehr', category: 'Rechtschreibung', explanationRu: 'sehr' },
         ],
       });
-    // second request: explain the rest
+    // second request: explain the rest, by number (the model leaves one out)
     const lines = JSON.parse(body).messages[1].content.split('\n') as string[];
-    return reply({
-      errors: lines.map((l) => {
-        const [o, c] = l.replace(/^\d+\.\s*/, '').split(' → ');
-        return { original: o, correction: c, category: 'Kasus', ruleRu: 'правило', explanationRu: 'объяснение' };
-      }),
-    });
+    return reply({ items: lines.slice(1).map((_, k) => ({ i: k + 2, category: 'Kasus', ruleRu: 'правило', explanationRu: 'объяснение' })) });
   });
   const r = await checkWriting({ level: 'B1', task: 't', points: [], text });
   const list = r.errors.map((e) => `${e.original} → ${e.correction}`);
@@ -50,7 +45,10 @@ it('lists every correction even when the model describes only a few', async () =
   expect(list.some((x) => x.includes('nac') && x.includes(' in'))).toBe(true);
   expect(list.some((x) => x.includes('wohnung') && x.includes('Wohnung'))).toBe(true);
   expect(list.some((x) => x.includes('freundliche Grüße') && x.includes('freundlichen Grüßen'))).toBe(true);
-  expect(r.errors.length).toBeGreaterThanOrEqual(5);
+  expect(r.errors.length).toBeGreaterThanOrEqual(4);
+  // corrections keep their exact fragments; one without explanation says so
+  expect(r.errors.filter((e) => e.explanationRu.startsWith('Пояснение не пришло'))).toHaveLength(1);
+  expect(new Set(list).size).toBe(list.length);
   // in the order of the text
   expect(r.errors.findIndex((e) => e.original.includes('zehr'))).toBeLessThan(r.errors.findIndex((e) => e.original.includes('freundliche')));
 });

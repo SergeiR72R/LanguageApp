@@ -25,3 +25,14 @@ it('knows which corrections the AI already described', () => {
   expect(isCovered(first, [{ original: 'zehr', correction: 'sehr' }])).toBe(true);
   expect(isCovered(first, [{ original: 'letze', correction: 'letzte' }])).toBe(false);
 });
+
+it('keeps word-order corrections in one piece and inside their sentence', () => {
+  const h = correctionHunks(
+    'Sie hat zwei katen, die ich darf streichen. Am erster Stock wohne die Familie. Ich lade dich zu meiner Party ein morgen.',
+    'Sie hat zwei Katzen, die ich streicheln darf. Im ersten Stock wohnt eine Familie. Ich lade dich morgen zu meiner Party ein.',
+  ).map((x) => `${x.original} → ${x.correction}`);
+  expect(h).toContain('darf streichen. → streicheln darf.');
+  expect(h).toContain('Am erster Stock wohne die → Im ersten Stock wohnt eine');
+  expect(h).toContain('zu meiner Party ein morgen. → morgen zu meiner Party ein.');
+  expect(h.some((x) => x.includes('streichen.') && x.includes('Im'))).toBe(false);
+});
