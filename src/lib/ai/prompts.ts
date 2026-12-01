@@ -2,6 +2,7 @@ import type { Exercise, Level, Unit } from '../../content/types';
 import { MISTAKE_CATEGORIES, type MistakeCategory } from '../store';
 import { chat, chatJson, type ChatMessage } from './llm';
 import { structuralProblem } from '../exerciseCheck';
+import { correctionHunks, isCovered } from '../textDiff';
 import { checkAnswer } from '../grading';
 
 const CATS = MISTAKE_CATEGORIES.join(' | ');
@@ -33,6 +34,45 @@ const ERROR_STYLE = `Für JEDEN Fehler:
 - "ruleRu": die Regel in wenigen Worten auf Russisch (z.B. «helfen + Dativ», «Verb im Nebensatz am Ende», «Adjektivendung nach dem bestimmten Artikel»).
 - "explanationRu": 2–3 Sätze auf Russisch: was genau falsch ist, warum (Regel), und ein kurzes zusätzliches Beispiel oder eine Merkhilfe.
 Fasse gleiche Fehler nicht zu einem langen Satz zusammen, jeder Fehler ein eigener Eintrag. Erfinde keine Fehler: wenn etwas korrekt ist, nicht aufführen.`;
+
+/**
+ * Models tend to list only some errors of a long text. Every difference between the text and the corrected
+ * version must appear: corrections the model didn't describe are explained in a short second request.
+ */
+async function completeErrors(text: string, corrected: string, described: AiError[], level: Level): Promise<AiError[]> {
+  if (!corrected.trim()) return described;
+  const missing = correctionHunks(text, corrected).filter((h) => !isCovered(h, described));
+  let extra: AiError[] = [];
+  if (missing.length) {
+    try {
+      const r = await chatJson<{ errors?: unknown }>(
+        [
+          {
+            role: 'system',
+            content: `Du bist Deutschlehrer für russischsprachige Lernende (Niveau ${level}). Zu jeder Korrektur unten (Original → korrigiert) erkläre kurz den Fehler.
+Übernimm "original" und "correction" wörtlich. "ruleRu": Regel in wenigen Worten auf Russisch; "explanationRu": 1–2 Sätze auf Russisch.
+Antworte NUR mit JSON: {"errors":[{"original":"...","correction":"...","category":"${CATS}","ruleRu":"...","explanationRu":"..."}]}`,
+          },
+          { role: 'user', content: missing.map((h, i) => `${i + 1}. ${h.original} → ${h.correction}`).join('\n') },
+        ],
+        0.2,
+      );
+      extra = sanitizeErrors(r.errors);
+    } catch {
+      /* the corrections are still shown, without an explanation */
+    }
+    // anything the second request skipped is still listed
+    for (const h of missing)
+      if (!isCovered(h, extra))
+        extra.push({ original: h.original, correction: h.correction, category: 'Sonstiges', ruleRu: '', explanationRu: 'Исправление из проверенного варианта текста.' } as AiError);
+  }
+  // in the order of the text
+  const at = (e: AiError) => {
+    const i = text.indexOf(e.original);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  return [...described, ...extra].sort((a, b) => at(a) - at(b));
+}
 
 function sanitizeErrors(list: unknown): AiError[] {
   if (!Array.isArray(list)) return [];
@@ -76,6 +116,7 @@ export async function checkWriting(params: {
       content: `Du bist ein erfahrener Prüfer für Deutsch als Fremdsprache (Goethe/telc, GER). Der Lernende ist russischer Muttersprachler und lernt auf Niveau ${params.level}.
 Bewerte den Text streng, aber fair. Markierungen [?] stammen aus der Handschrifterkennung – ignoriere sie.${beginnerNote(params.level)} Finde ALLE Fehler (Grammatik, Wortschatz, Rechtschreibung, Zeichensetzung, Stil). Erkläre jeden Fehler auf RUSSISCH.
 ${ERROR_STYLE}
+Schreibe zuerst "correctedText", danach in "errors" JEDE Änderung zwischen dem Originaltext und correctedText als eigenen Eintrag — auch bei vielen Fehlern keinen auslassen.
 Antworte NUR mit JSON in diesem Format:
 {
  "score": 0-100,
@@ -83,8 +124,8 @@ Antworte NUR mit JSON in diesem Format:
  "summaryRu": "2-3 Sätze Gesamteindruck auf Russisch",
  "taskFulfillmentRu": "Wurden alle Punkte der Aufgabe behandelt? (Russisch)",
  "criteria": [{"name":"Aufgabenerfüllung","score":0-5},{"name":"Kohärenz","score":0-5},{"name":"Wortschatz","score":0-5},{"name":"Grammatik","score":0-5}],
+ "correctedText": "der vollständige Text, in dem JEDER Fehler minimal korrigiert ist (Wortlaut sonst unverändert)",
  "errors": [{"original":"exakter fehlerhafter Ausschnitt aus dem Text","correction":"korrigierte Version","category":"${CATS}","ruleRu":"Regel kurz","explanationRu":"2–3 Sätze auf Russisch"}],
- "correctedText": "der vollständige Text mit minimalen Korrekturen",
  "improvedVersion": "eine stilistisch verbesserte Version auf Niveau ${nextLevel(params.level)}, die die Ideen des Lernenden beibehält",
  "strengthsRu": ["..."],
  "improvementsRu": ["konkrete Tipps auf Russisch"]
@@ -96,12 +137,13 @@ Antworte NUR mit JSON in diesem Format:
     },
   ];
   const r = await chatJson<Partial<WritingFeedback>>(messages, 0.2, 'medium');
+  const corrected = String(r.correctedText ?? '');
   return {
     score: Number(r.score ?? 0),
     cefr: String(r.cefr ?? ''),
     summaryRu: String(r.summaryRu ?? ''),
     taskFulfillmentRu: String(r.taskFulfillmentRu ?? ''),
-    errors: sanitizeErrors(r.errors),
+    errors: await completeErrors(params.text, corrected, sanitizeErrors(r.errors), params.level),
     correctedText: String(r.correctedText ?? ''),
     improvedVersion: String(r.improvedVersion ?? ''),
     strengthsRu: Array.isArray(r.strengthsRu) ? r.strengthsRu.map(String) : [],
