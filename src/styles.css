@@ -700,3 +700,5 @@ details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 .prep-bar span { display: block; height: 100%; background: var(--accent); transition: width 1s linear; }
 .tts-notice { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 60; width: min(680px, calc(100% - 24px)); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 14px; background: #fff7ed; color: #7c2d12; border: 1px solid #fdba74; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15); }
 @media (max-width: 760px) { .tts-notice { bottom: calc(78px + env(safe-area-inset-bottom)); } }
+.mistake-ctx { font-size: 1.25rem; line-height: 1.6; }
+.mistake-frag { text-decoration: underline wavy #dc2626; text-underline-offset: 4px; background: rgba(220, 38, 38, 0.1); border-radius: 4px; padding: 0 2px; }

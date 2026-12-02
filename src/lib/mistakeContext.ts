@@ -1,0 +1,48 @@
+import type { Mistake, WritingEntry } from './store';
+
+export interface InContext {
+  before: string;
+  fragment: string;
+  after: string;
+}
+
+/** The sentence of `text` that contains `fragment` (case-insensitive), split around the fragment. */
+export function sentenceAround(text: string, fragment: string): InContext | null {
+  if (!text || !fragment.trim()) return null;
+  let i = text.indexOf(fragment);
+  if (i < 0) i = text.toLowerCase().indexOf(fragment.toLowerCase());
+  if (i < 0) return null;
+  const end = i + fragment.length;
+  // sentence boundaries: . ! ? or a line break (greeting lines of a letter)
+  let start = i;
+  while (start > 0 && !/[.!?\n]/.test(text[start - 1])) start--;
+  let stop = end;
+  while (stop < text.length && !/[.!?\n]/.test(text[stop])) stop++;
+  if (stop < text.length && /[.!?]/.test(text[stop])) stop++;
+  const clip = (s: string, n: number, fromEnd: boolean) => (s.length <= n ? s : fromEnd ? `…${s.slice(-n)}` : `${s.slice(0, n)}…`);
+  return {
+    before: clip(text.slice(start, i).replace(/^\s+/, ''), 120, true),
+    fragment: text.slice(i, end),
+    after: clip(text.slice(end, stop).replace(/\s+$/, ''), 120, false),
+  };
+}
+
+/** Context sentence of a mistake: stored with it, or found again in the learner's saved texts. */
+export function mistakeContext(m: Mistake, writings: WritingEntry[] = []): InContext | null {
+  if (m.context) return sentenceAround(m.context, m.original);
+  const texts = [...writings.filter((w) => w.unitId && w.unitId === m.unitId), ...writings].map((w) => w.text);
+  for (const t of texts) {
+    const c = sentenceAround(t, m.original);
+    if (c) return c;
+  }
+  return null;
+}
+
+/** The learner's sentence with the mistake corrected. */
+export const correctedSentence = (c: InContext, correction: string) => `${c.before}${correction}${c.after}`.trim();
+
+/** The whole sentence (as text) around a fragment, to store with a mistake. */
+export function sentenceOf(text: string, fragment: string): string | undefined {
+  const c = sentenceAround(text, fragment);
+  return c ? `${c.before}${c.fragment}${c.after}`.trim() : undefined;
+}

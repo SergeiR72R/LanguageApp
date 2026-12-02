@@ -144,6 +144,8 @@ export interface Mistake {
   category: MistakeCategory;
   explanationRu: string;
   ruleRu?: string;
+  /** the learner's sentence the mistake was in (shown in review so the task is clear) */
+  context?: string;
   resolved?: boolean;
 }
 
@@ -373,7 +375,13 @@ export const useStore = create<AppState>()(
 
       addMistakes: (list) => {
         const d = todayStr();
-        const key = (m: { original: string; correction: string }) => `${m.original.trim().toLowerCase()}→${m.correction.trim().toLowerCase()}`;
+        // same correction = same mistake (punctuation and case don't matter)
+        const key = (m: { original: string; correction: string }) =>
+          m.correction
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
         const known = new Set(get().mistakes.filter((m) => !m.resolved).map(key));
         const created: Mistake[] = [];
         for (const m of list) {
@@ -494,10 +502,12 @@ const DRILLABLE: MistakeCategory[] = [
  * Only short, clear-cut mistakes become review cards (word forms, articles, cases, verb forms…).
  * Style, phrasing and "other" remarks, and everything from free conversation, stay in the error notebook only.
  */
-export function isReviewableMistake(m: Pick<Mistake, 'category' | 'source' | 'correction'>): boolean {
+export function isReviewableMistake(m: Pick<Mistake, 'category' | 'source' | 'correction' | 'original'>): boolean {
   // mistakes from free conversation stay in the error notebook only
   if (m.source === 'speaking') return false;
   if (!DRILLABLE.includes(m.category)) return false;
+  // fragments spanning two sentences can't be drilled on their own
+  if (/[.!?]\s+\p{L}/u.test(m.correction) || /[.!?]\s+\p{L}/u.test(m.original)) return false;
   return m.correction.trim().split(/\s+/).filter(Boolean).length <= 6;
 }
 

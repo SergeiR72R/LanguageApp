@@ -1,0 +1,34 @@
+import { expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  const mem = new Map<string, string>();
+  (globalThis as unknown as { localStorage: Storage }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+    clear: () => mem.clear(),
+    key: () => null,
+    length: 0,
+  };
+});
+
+import { correctedSentence, mistakeContext, sentenceAround } from './mistakeContext';
+import { isReviewableMistake, type Mistake } from './store';
+
+const text = 'Liebe Anna,\n\nSie hat zwei Katzen. Am erster Stock wohne die Familie mit ein kleines Kind. Ich lade dich ein.';
+
+it('finds the learner sentence around a mistake', () => {
+  const c = sentenceAround(text, 'ein kleines')!;
+  expect(c.before).toBe('Am erster Stock wohne die Familie mit ');
+  expect(c.after).toBe(' Kind.');
+  expect(correctedSentence(c, 'einem kleinen')).toBe('Am erster Stock wohne die Familie mit einem kleinen Kind.');
+});
+
+it('old mistakes without stored context find it in the saved texts', () => {
+  const m = { id: '1', date: 'd', source: 'writing', original: 'Am erster Stock wohne', correction: 'Im ersten Stock wohnt', category: 'Kasus', explanationRu: '', unitId: 'b1-02' } as Mistake;
+  expect(mistakeContext(m, [{ id: 'w', date: 'd', unitId: 'b1-02', task: 't', text }])?.after).toBe(' die Familie mit ein kleines Kind.');
+});
+
+it('fragments glued across two sentences are not drilled', () => {
+  expect(isReviewableMistake({ source: 'writing', category: 'Wortstellung', original: 'Am ersten Stock wohne', correction: 'darf. Im ersten Stock wohnt' })).toBe(false);
+});

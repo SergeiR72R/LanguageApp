@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { sentenceOf } from '../lib/mistakeContext';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import type { ExamSpeakingTask, ExamWritingTask, Level, MockExam } from '../content/types';
 import { exams, loadExam } from '../content';
@@ -331,7 +332,7 @@ function SchreibenModule({ exam, onExit }: { exam: MockExam; onExit: () => void 
           text: texts[i],
         });
         out.push(f);
-        addMistakes(f.errors.map((e) => ({ ...e, source: 'writing' as const })));
+        addMistakes(f.errors.map((e) => ({ ...e, source: 'writing' as const, context: sentenceOf(texts[i], e.original) })));
       }
       setFb(out);
       const total = exam.schreiben.tasks.reduce((a, t, i) => a + pointsFor(t, out[i]), 0);

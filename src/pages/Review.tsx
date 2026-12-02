@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getRektion, getUnit, practiceExercises } from '../content';
 import { rektionExercise } from '../lib/rektion';
-import { checkAnswer, shuffle, type CheckResult } from '../lib/grading';
+import { checkAnswer, normalize, shuffle, type CheckResult } from '../lib/grading';
 import type { Grade } from '../lib/srs';
 import { planItemKey } from '../lib/daily';
+import { correctedSentence, mistakeContext } from '../lib/mistakeContext';
+import { dedupeCards } from '../lib/reviewQueue';
 import { dueCards, useStore, type Card as SrsCard, type Mistake } from '../lib/store';
 import { findVocab, withArticle } from '../lib/vocab';
 import { ExerciseView } from '../components/ExerciseView';
@@ -136,6 +138,7 @@ function VocabReview({ card, onGrade }: { card: SrsCard; onGrade: (g: Grade) => 
 }
 
 function MistakeReview({ m, onGrade }: { m: Mistake; onGrade: (g: Grade) => void }) {
+  const writings = useStore((x) => x.writings);
   const [input, setInput] = useState('');
   const [res, setRes] = useState<CheckResult | null>(null);
   useEffect(() => {
@@ -154,26 +157,62 @@ function MistakeReview({ m, onGrade }: { m: Mistake; onGrade: (g: Grade) => void
         <GradeButtons onGrade={onGrade} suggested={2} />
       </div>
     );
+  const ctx = mistakeContext(m, writings);
+  const fixed = ctx ? correctedSentence(ctx, m.correction) : '';
   return (
     <div className="flash">
       <div className="ex-instruction">
-        Исправьте свою ошибку · <span className="pill">{m.category}</span> · из {m.source === 'writing' ? 'письма' : m.source === 'speaking' ? 'разговора' : 'упражнения'}
+        {ctx ? 'Исправьте выделенное в своём предложении' : 'Исправьте свою ошибку'} · <span className="pill">{m.category}</span> · из{' '}
+        {m.source === 'writing' ? 'письма' : m.source === 'speaking' ? 'разговора' : 'упражнения'}
       </div>
-      <div className="flash-front de strike-soft">{m.original}</div>
+      {ctx ? (
+        <div className="flash-front de mistake-ctx">
+          {ctx.before}
+          <span className="mistake-frag">{ctx.fragment}</span>
+          {ctx.after}
+        </div>
+      ) : (
+        <div className="flash-front de strike-soft">{m.original}</div>
+      )}
+      {m.ruleRu && !res && (
+        <details className="tiny muted">
+          <summary>Подсказка</summary>
+          {m.ruleRu}
+        </details>
+      )}
       <form
         className="row"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!res) setRes(checkAnswer(input, [m.correction]));
+          // the corrected fragment or the whole corrected sentence
+          if (res) return;
+          let r = checkAnswer(input, fixed ? [m.correction, fixed] : [m.correction]);
+          // a correct piece of the corrected sentence that contains the fix also counts ("mit einem kleinen Kind")
+          const n = normalize(input);
+          if (r !== 'correct' && fixed && n.includes(normalize(m.correction)) && normalize(fixed).includes(n)) r = 'correct';
+          setRes(r);
         }}
       >
-        <input className="text-input" value={input} disabled={!!res} onChange={(e) => setInput(e.target.value)} placeholder="Правильный вариант" spellCheck={false} />
+        <input
+          className="text-input"
+          value={input}
+          disabled={!!res}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder={ctx ? 'Как правильно выделенное (или всё предложение)' : 'Правильный вариант'}
+          spellCheck={false}
+        />
         {!res && <button className="btn primary">Проверить</button>}
       </form>
       {res && (
         <>
           <div className={`feedback ${res === 'correct' ? 'ok' : res === 'almost' ? 'almost' : 'bad'}`}>
             {res === 'correct' ? '✅ Верно' : 'Правильно:'} <strong className="de">{m.correction}</strong> <SpeakButton text={m.correction} />
+            {fixed && (
+              <div className="de small">
+                Всё предложение: {fixed} <SpeakButton text={fixed} />
+              </div>
+            )}
+            {m.ruleRu && <div className="small"><strong>{m.ruleRu}</strong></div>}
             <div className="explain">{m.explanationRu}</div>
           </div>
           <GradeButtons onGrade={onGrade} suggested={res === 'correct' ? 2 : res === 'almost' ? 1 : 0} />
@@ -203,8 +242,12 @@ export function Review() {
     }
   }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [twins, setTwins] = useState<Map<string, string[]>>(new Map());
   const start = (practiceMode = false) => {
-    const source = practiceMode ? shuffle(Object.values(s.cards)).slice(0, 25) : due.slice(0, s.settings.reviewLimit);
+    // the same task under two ids (a word from two units, a mistake saved twice) comes once and is graded together
+    const unique = dedupeCards(practiceMode ? shuffle(Object.values(s.cards)) : due, s.mistakes);
+    setTwins(unique.twins);
+    const source = unique.cards.slice(0, practiceMode ? 25 : s.settings.reviewLimit);
     // interleave kinds so the session doesn't feel monotonous
     setQueue(shuffle(source).map((card) => ({ card })));
     setPos(0);
@@ -291,6 +334,7 @@ export function Review() {
     if (g > 0) sfx.flip();
     if (!item.relearn && !practice) {
       gradeCard(c.id, g);
+      for (const twin of twins.get(c.id) ?? []) gradeCard(twin, g);
       if (c.kind === 'mistake' && c.mistakeId && g >= 2 && c.srs.reps >= 2) updateMistake(c.mistakeId, { resolved: true });
     }
     if (!item.relearn) setStats((st) => ({ done: st.done + 1, good: st.good + (g > 0 ? 1 : 0) }));
