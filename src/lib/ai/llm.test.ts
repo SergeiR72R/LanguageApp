@@ -47,3 +47,22 @@ it('recovers when the second attempt succeeds', async () => {
   await expect(chat([{ role: 'user', content: 'hi' }])).resolves.toBe('Ja');
   vi.useRealTimers();
 }, 30000);
+
+it('an empty answer is retried with less thinking, then with the next model', async () => {
+  const s = useStore.getState().settings;
+  useStore.setState({ settings: { ...s, llmProvider: 'groq', llmModel: 'openai/gpt-oss-120b', keys: { ...s.keys, groq: 'g', gemini: '' } } });
+  const sent: { model: string; effort?: string }[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    const b = JSON.parse(String(init.body));
+    sent.push({ model: b.model, effort: b.reasoning_effort });
+    const content = sent.length < 3 ? '' : '{"ok":true}';
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+  });
+  const { chatJson } = await import('./llm');
+  await expect(chatJson<{ ok: boolean }>([{ role: 'user', content: 'x' }], 0.2, 'medium')).resolves.toEqual({ ok: true });
+  expect(sent).toEqual([
+    { model: 'openai/gpt-oss-120b', effort: 'medium' },
+    { model: 'openai/gpt-oss-120b', effort: 'low' },
+    { model: 'openai/gpt-oss-20b', effort: 'low' },
+  ]);
+});

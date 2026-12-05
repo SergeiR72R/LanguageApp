@@ -34,7 +34,7 @@ async function request(messages: ChatMessage[], json: boolean, temperature: numb
     return await requestWith(s, messages, json, temperature, effort);
   } catch (e) {
     const status = (e as { status?: number }).status ?? 0;
-    const retryable = e instanceof NetworkError || (e as { quota?: boolean }).quota || status >= 500;
+    const retryable = e instanceof NetworkError || (e as { quota?: boolean }).quota || (e as { empty?: boolean }).empty || status >= 500;
     const alt: LlmProvider | null = s.llmProvider === 'groq' ? 'gemini' : s.llmProvider === 'gemini' ? 'groq' : null;
     if (!retryable || !alt || !s.keys[alt]) {
       if (e instanceof NetworkError)
@@ -61,12 +61,17 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
 
   const models = s.llmProvider === 'groq' ? [model, ...GROQ_FALLBACKS.filter((m) => m !== model)] : [model];
   let waited = false;
+  let lowered = false;
+  let curEffort = effort;
   for (let i = 0; i < models.length; i++) {
     const m = models[i];
+    // room for the answer after the model's "thinking" (reasoning models spend tokens before they write)
     const body: Record<string, unknown> = { model: m, messages, temperature };
+    // only for models known to allow long answers (others reject a too large max_tokens)
+    if (m.startsWith('openai/gpt-oss') || m.startsWith('gemini-')) body.max_tokens = 16000;
     if (json) body.response_format = { type: 'json_object' };
     // gpt-oss "thinks" before answering; low effort saves tokens (= free quota) and time
-    if (m.startsWith('openai/gpt-oss')) body.reasoning_effort = effort;
+    if (m.startsWith('openai/gpt-oss')) body.reasoning_effort = curEffort;
 
     let res: Response;
     try {
@@ -79,8 +84,16 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
     if (res.ok) {
       const data = await res.json();
       const content: string | undefined = data?.choices?.[0]?.message?.content;
-      if (!content) throw new AiError('Пустой ответ модели.');
-      return content;
+      if (content?.trim()) return content;
+      // empty answer (the model used up its tokens thinking, or was cut off): think less, then try another model
+      if (m.startsWith('openai/gpt-oss') && curEffort !== 'low' && !lowered) {
+        lowered = true;
+        curEffort = 'low';
+        i--;
+        continue;
+      }
+      if (i + 1 < models.length) continue;
+      throw Object.assign(new AiError('Модель вернула пустой ответ. Попробуйте ещё раз через минуту.'), { empty: true });
     }
     const text = await res.text().catch(() => '');
     if (res.status === 429) {
