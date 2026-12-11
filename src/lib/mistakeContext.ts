@@ -1,4 +1,5 @@
 import type { Mistake, WritingEntry } from './store';
+import { consistentWithCorrection } from './ai/prompts';
 
 export interface InContext {
   before: string;
@@ -58,4 +59,14 @@ export function fixedSentence(m: Mistake, writings: WritingEntry[] = []): string
     }
   }
   return undefined;
+}
+
+/** A saved writing mistake that contradicts the AI's own corrected text of that writing (e.g. a reversed correction). */
+export function contradictsCorrection(m: Mistake, writings: WritingEntry[] = []): boolean {
+  if (m.source !== 'writing') return false;
+  for (const w of writings) {
+    const corrected = (w.feedback as { correctedText?: string } | undefined)?.correctedText;
+    if (corrected && sentenceAround(w.text, m.original)) return !consistentWithCorrection(m, corrected);
+  }
+  return false;
 }

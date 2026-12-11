@@ -39,8 +39,10 @@ Fasse gleiche Fehler nicht zu einem langen Satz zusammen, jeder Fehler ein eigen
  * Models tend to list only some errors of a long text. Every difference between the text and the corrected
  * version must appear: corrections the model didn't describe are explained in a short second request.
  */
-async function completeErrors(text: string, corrected: string, described: AiError[], level: Level): Promise<AiError[]> {
-  if (!corrected.trim()) return described;
+async function completeErrors(text: string, corrected: string, describedRaw: AiError[], level: Level): Promise<AiError[]> {
+  if (!corrected.trim()) return describedRaw;
+  // self-check: an error whose "correction" isn't in the corrected text contradicts the model's own correction
+  const described = describedRaw.filter((e) => consistentWithCorrection(e, corrected));
   const missing = correctionHunks(text, corrected).filter((h) => !isCovered(h, described));
   let extra: AiError[] = [];
   if (missing.length) {
@@ -80,6 +82,19 @@ Antworte NUR mit JSON: {"items":[{"i":Nummer,"category":"...","ruleRu":"...","ex
     return i < 0 ? Number.MAX_SAFE_INTEGER : i;
   };
   return [...described, ...extra].sort((a, b) => at(a) - at(b));
+}
+
+const squash = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** The correction appears in the AI's corrected text (otherwise the error entry is wrong, e.g. reversed). */
+export function consistentWithCorrection(e: { correction: string }, corrected: string): boolean {
+  const c = squash(e.correction);
+  return !c || ` ${squash(corrected)} `.includes(` ${c} `);
 }
 
 function sanitizeErrors(list: unknown): AiError[] {

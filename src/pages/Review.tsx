@@ -5,7 +5,7 @@ import { rektionExercise } from '../lib/rektion';
 import { checkAnswer, normalize, shuffle, type CheckResult } from '../lib/grading';
 import type { Grade } from '../lib/srs';
 import { planItemKey } from '../lib/daily';
-import { correctedSentence, fixedSentence, mistakeContext } from '../lib/mistakeContext';
+import { contradictsCorrection, correctedSentence, fixedSentence, mistakeContext } from '../lib/mistakeContext';
 import { dedupeCards } from '../lib/reviewQueue';
 import { dueCards, useStore, type Card as SrsCard, type Mistake } from '../lib/store';
 import { findVocab, withArticle } from '../lib/vocab';
@@ -216,6 +216,17 @@ function MistakeReview({ m, onGrade }: { m: Mistake; onGrade: (g: Grade) => void
             <div className="explain">{m.explanationRu}</div>
           </div>
           <GradeButtons onGrade={onGrade} suggested={res === 'correct' ? 2 : res === 'almost' ? 1 : 0} />
+          <button
+            type="button"
+            className="btn ghost small"
+            title="Проверка ошиблась: ваш вариант был правильным"
+            onClick={() => {
+              useStore.getState().deleteMistake(m.id);
+              onGrade(3);
+            }}
+          >
+            🗑 Это не ошибка — убрать карточку
+          </button>
         </>
       )}
     </div>
@@ -245,7 +256,13 @@ export function Review() {
   const [twins, setTwins] = useState<Map<string, string[]>>(new Map());
   const start = (practiceMode = false) => {
     // the same task under two ids (a word from two units, a mistake saved twice) comes once and is graded together
-    const unique = dedupeCards(practiceMode ? shuffle(Object.values(s.cards)) : due, s.mistakes);
+    // self-check of old cards: drop writing mistakes that contradict the corrected text of their writing
+    const st = useStore.getState();
+    const bogus = st.mistakes.filter((m) => contradictsCorrection(m, st.writings));
+    bogus.forEach((m) => st.deleteMistake(m.id));
+    const bogusIds = new Set(bogus.map((m) => `m:${m.id}`));
+    const pool = (practiceMode ? shuffle(Object.values(s.cards)) : due).filter((c) => !bogusIds.has(c.id));
+    const unique = dedupeCards(pool, s.mistakes);
     setTwins(unique.twins);
     const source = unique.cards.slice(0, practiceMode ? 25 : s.settings.reviewLimit);
     // interleave kinds so the session doesn't feel monotonous

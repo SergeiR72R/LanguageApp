@@ -32,3 +32,12 @@ it('old mistakes without stored context find it in the saved texts', () => {
 it('fragments glued across two sentences are not drilled', () => {
   expect(isReviewableMistake({ source: 'writing', category: 'Wortstellung', original: 'Am ersten Stock wohne', correction: 'darf. Im ersten Stock wohnt' })).toBe(false);
 });
+
+it('self-check: a reversed correction that contradicts the corrected text is recognised', async () => {
+  const { contradictsCorrection } = await import('./mistakeContext');
+  const text = 'Meine Frau hat die neue Arbeit gefunden, deshalb kann sie nicht meint Tochter aus die Kindergarten abholen.';
+  const writings = [{ id: 'w', date: 'd', task: 't', text, feedback: { correctedText: 'Meine Frau hat eine neue Arbeit gefunden, deshalb kann sie meine Tochter nicht aus dem Kindergarten abholen.' } }];
+  const m = (original: string, correction: string) => ({ id: 'x', date: 'd', source: 'writing', original, correction, category: 'Kasus', explanationRu: '' }) as Mistake;
+  expect(contradictsCorrection(m('kann', 'bin'), writings)).toBe(true);
+  expect(contradictsCorrection(m('aus die Kindergarten', 'aus dem Kindergarten'), writings)).toBe(false);
+});
