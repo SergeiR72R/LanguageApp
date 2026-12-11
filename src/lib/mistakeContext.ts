@@ -46,3 +46,16 @@ export function sentenceOf(text: string, fragment: string): string | undefined {
   const c = sentenceAround(text, fragment);
   return c ? `${c.before}${c.fragment}${c.after}`.trim() : undefined;
 }
+
+/** The fully corrected sentence: stored with the mistake, or found in the AI's corrected text of the saved writing. */
+export function fixedSentence(m: Mistake, writings: WritingEntry[] = []): string | undefined {
+  if (m.contextFixed) return m.contextFixed;
+  for (const w of writings) {
+    const corrected = (w.feedback as { correctedText?: string } | undefined)?.correctedText;
+    if (corrected && sentenceAround(w.text, m.original)) {
+      const s = sentenceOf(corrected, m.correction);
+      if (s) return s;
+    }
+  }
+  return undefined;
+}

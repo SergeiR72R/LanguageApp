@@ -146,6 +146,8 @@ export interface Mistake {
   ruleRu?: string;
   /** the learner's sentence the mistake was in (shown in review so the task is clear) */
   context?: string;
+  /** the same sentence fully corrected (from the AI's corrected text) */
+  contextFixed?: string;
   resolved?: boolean;
 }
 

@@ -5,7 +5,7 @@ import { rektionExercise } from '../lib/rektion';
 import { checkAnswer, normalize, shuffle, type CheckResult } from '../lib/grading';
 import type { Grade } from '../lib/srs';
 import { planItemKey } from '../lib/daily';
-import { correctedSentence, mistakeContext } from '../lib/mistakeContext';
+import { correctedSentence, fixedSentence, mistakeContext } from '../lib/mistakeContext';
 import { dedupeCards } from '../lib/reviewQueue';
 import { dueCards, useStore, type Card as SrsCard, type Mistake } from '../lib/store';
 import { findVocab, withArticle } from '../lib/vocab';
@@ -158,7 +158,7 @@ function MistakeReview({ m, onGrade }: { m: Mistake; onGrade: (g: Grade) => void
       </div>
     );
   const ctx = mistakeContext(m, writings);
-  const fixed = ctx ? correctedSentence(ctx, m.correction) : '';
+  const fixed = fixedSentence(m, writings) ?? (ctx ? correctedSentence(ctx, m.correction) : '');
   return (
     <div className="flash">
       <div className="ex-instruction">
@@ -209,7 +209,7 @@ function MistakeReview({ m, onGrade }: { m: Mistake; onGrade: (g: Grade) => void
             {res === 'correct' ? '✅ Верно' : 'Правильно:'} <strong className="de">{m.correction}</strong> <SpeakButton text={m.correction} />
             {fixed && (
               <div className="de small">
-                Всё предложение: {fixed} <SpeakButton text={fixed} />
+                Правильное предложение: {fixed} <SpeakButton text={fixed} />
               </div>
             )}
             {m.ruleRu && <div className="small"><strong>{m.ruleRu}</strong></div>}

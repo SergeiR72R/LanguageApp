@@ -332,7 +332,7 @@ function SchreibenModule({ exam, onExit }: { exam: MockExam; onExit: () => void 
           text: texts[i],
         });
         out.push(f);
-        addMistakes(f.errors.map((e) => ({ ...e, source: 'writing' as const, context: sentenceOf(texts[i], e.original) })));
+        addMistakes(f.errors.map((e) => ({ ...e, source: 'writing' as const, context: sentenceOf(texts[i], e.original), contextFixed: sentenceOf(f.correctedText, e.correction) })));
       }
       setFb(out);
       const total = exam.schreiben.tasks.reduce((a, t, i) => a + pointsFor(t, out[i]), 0);

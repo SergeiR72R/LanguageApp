@@ -53,7 +53,7 @@ export function WritingStep({ unit, onNext }: { unit: Unit; onNext: () => void }
     try {
       const r = await checkWriting({ level: unit.level, task: W.taskDe, points: W.points, text, grammarFocus: unit.grammar.topic });
       setFb(r);
-      addMistakes(r.errors.map((e) => ({ ...e, source: 'writing' as const, unitId: unit.id, context: sentenceOf(text, e.original) })));
+      addMistakes(r.errors.map((e) => ({ ...e, source: 'writing' as const, unitId: unit.id, context: sentenceOf(text, e.original), contextFixed: sentenceOf(r.correctedText, e.correction) })));
       addWriting({ unitId: unit.id, task: W.taskDe, text, score: r.score, cefr: r.cefr, feedback: r });
       logActivity({ wordsWritten: words });
       completeStep(unit.id, 'writing', r.score / 100);
