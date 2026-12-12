@@ -5,6 +5,7 @@ import { rektionExercise } from '../lib/rektion';
 import { checkAnswer, shuffle, type CheckResult } from '../lib/grading';
 import type { Grade } from '../lib/srs';
 import { planItemKey } from '../lib/daily';
+import { today } from '../lib/date';
 import { checkMistakeAnswer, contradictsCorrection, correctedSentence, fixedSentence, mistakeContext } from '../lib/mistakeContext';
 import { dedupeCards } from '../lib/reviewQueue';
 import { dueCards, useStore, type Card as SrsCard, type Mistake } from '../lib/store';
@@ -245,7 +246,10 @@ export function Review() {
       sfx.success();
       // the day's review is done (also when new cards become due later today)
       const st = useStore.getState();
-      if (!practice && (dueCards(st).length === 0 || queue!.length >= st.settings.reviewLimit)) st.markPlanDone([planItemKey({ kind: 'review' })]);
+      // a finished session counts; cards answered "again" are due again today but don't reopen the item
+      const d = today();
+      const left = dueCards(st).filter((c) => c.srs.last !== d).length;
+      if (!practice && (left === 0 || queue!.length >= st.settings.reviewLimit)) st.markPlanDone([planItemKey({ kind: 'review' })]);
     }
   }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
 

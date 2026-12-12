@@ -84,7 +84,8 @@ export function isPlanItemDone(s: AppState, item: PlanItem): boolean {
   switch (item.kind) {
     case 'review':
       // all due cards done, or today's limit reached (the rest moves to tomorrow)
-      return dueCards(s, d).length === 0 || (s.activity[d]?.reviews ?? 0) >= s.settings.reviewLimit;
+      // cards answered "again" come back today — they don't keep the day's review open
+      return dueCards(s, d).filter((c) => c.srs.last !== d).length === 0 || (s.activity[d]?.reviews ?? 0) >= s.settings.reviewLimit;
     case 'step': {
       const sp = s.units[item.unitId]?.steps[item.step];
       return !!sp?.done;

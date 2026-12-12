@@ -39,3 +39,12 @@ it('a finished review stays checked when new cards become due later the same day
   useStore.setState({ cards: due(5) }); // words learned in a unit step later today
   expect(isPlanItemDone(useStore.getState(), { kind: 'review' })).toBe(true);
 });
+
+it('cards answered "again" (due again today) do not keep the review item open', async () => {
+  const { isPlanItemDone } = await import('./daily');
+  const { today } = await import('./date');
+  const d = today();
+  const again = { id: 'v:b1-01:9', kind: 'vocab', unitId: 'b1-01', index: 9, added: d, srs: { due: d, interval: 0, ease: 2.3, reps: 0, lapses: 1, last: d } } as Card;
+  useStore.setState({ cards: { [again.id]: again }, plan: { date: d, items: [{ kind: 'review' }] } });
+  expect(isPlanItemDone(useStore.getState(), { kind: 'review' })).toBe(true);
+});
