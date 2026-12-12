@@ -41,3 +41,15 @@ it('self-check: a reversed correction that contradicts the corrected text is rec
   expect(contradictsCorrection(m('kann', 'bin'), writings)).toBe(true);
   expect(contradictsCorrection(m('aus die Kindergarten', 'aus dem Kindergarten'), writings)).toBe(false);
 });
+
+it('a mistake card counts the own sentence with just the highlighted fix; capital letters matter, dashes do not', async () => {
+  const { checkMistakeAnswer } = await import('./mistakeContext');
+  const own = 'Mein Homeoffice hat viele forteilen für die Firma, zum Beispiel – ich kann früher arbeiten anfangen and mehr Überstunden machen.';
+  const full = 'Mein Homeoffice hat viele Vorteile für die Firma, zum Beispiel – ich kann früher mit der Arbeit beginnen und mehr Überstunden machen.';
+  const typed = 'Mein Homeoffice hat viele forteilen für die Firma, zum Beispiel - ich kann früher arbeiten anfangen and mehr Überstunden machen.';
+  expect(checkMistakeAnswer(typed, 'Beispiel –', own, full)).toBe('correct');
+  expect(checkMistakeAnswer('Beispiel', 'Beispiel –', own, full)).toBe('correct');
+  expect(checkMistakeAnswer('beispiel', 'Beispiel –', own, full)).not.toBe('correct');
+  expect(checkMistakeAnswer(typed.replace('Beispiel', 'beispiel'), 'Beispiel –', own, full)).not.toBe('correct');
+  expect(checkMistakeAnswer('mit einem kleinen Kind', 'einem kleinen', 'Am erster Stock wohne die Familie mit einem kleinen Kind.', '')).toBe('correct');
+});

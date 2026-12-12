@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getRektion, getUnit, practiceExercises } from '../content';
 import { rektionExercise } from '../lib/rektion';
-import { checkAnswer, normalize, shuffle, type CheckResult } from '../lib/grading';
+import { checkAnswer, shuffle, type CheckResult } from '../lib/grading';
 import type { Grade } from '../lib/srs';
 import { planItemKey } from '../lib/daily';
-import { contradictsCorrection, correctedSentence, fixedSentence, mistakeContext } from '../lib/mistakeContext';
+import { checkMistakeAnswer, contradictsCorrection, correctedSentence, fixedSentence, mistakeContext } from '../lib/mistakeContext';
 import { dedupeCards } from '../lib/reviewQueue';
 import { dueCards, useStore, type Card as SrsCard, type Mistake } from '../lib/store';
 import { findVocab, withArticle } from '../lib/vocab';
@@ -186,11 +186,7 @@ function MistakeReview({ m, onGrade }: { m: Mistake; onGrade: (g: Grade) => void
           e.preventDefault();
           // the corrected fragment or the whole corrected sentence
           if (res) return;
-          let r = checkAnswer(input, fixed ? [m.correction, fixed] : [m.correction]);
-          // a correct piece of the corrected sentence that contains the fix also counts ("mit einem kleinen Kind")
-          const n = normalize(input);
-          if (r !== 'correct' && fixed && n.includes(normalize(m.correction)) && normalize(fixed).includes(n)) r = 'correct';
-          setRes(r);
+          setRes(checkMistakeAnswer(input, m.correction, ctx ? correctedSentence(ctx, m.correction) : '', fixed));
         }}
       >
         <input

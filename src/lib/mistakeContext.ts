@@ -1,5 +1,6 @@
 import type { Mistake, WritingEntry } from './store';
 import { consistentWithCorrection } from './ai/prompts';
+import { checkAnswer, type CheckResult } from './grading';
 
 export interface InContext {
   before: string;
@@ -69,4 +70,30 @@ export function contradictsCorrection(m: Mistake, writings: WritingEntry[] = [])
     if (corrected && sentenceAround(w.text, m.original)) return !consistentWithCorrection(m, corrected);
   }
   return false;
+}
+
+/** Words only: punctuation and dashes don't count, capital letters do (German nouns!). */
+const words = (t: string) =>
+  t
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Answer to a mistake card. Correct: the fixed fragment; the learner's own sentence with just this fix
+ * (other mistakes of the sentence may stay — only the highlighted part is asked); the fully corrected
+ * sentence; or a piece of either that contains the fix.
+ */
+export function checkMistakeAnswer(input: string, correction: string, ownWithFix: string, fullyFixed: string): CheckResult {
+  const n = words(input);
+  if (!n) return 'wrong';
+  const c = words(correction);
+  for (const target of [ownWithFix, fullyFixed].filter(Boolean).map(words)) {
+    if (n === c || n === target) return 'correct';
+    if (c && n.includes(c) && target.includes(n)) return 'correct';
+  }
+  if (n === c) return 'correct';
+  // spelling slips (umlauts, ß, one typo) → "almost"
+  const r = checkAnswer(input, [correction, ownWithFix, fullyFixed].filter(Boolean));
+  return r === 'correct' ? 'almost' : r;
 }
