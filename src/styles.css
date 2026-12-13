@@ -702,3 +702,4 @@ details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 @media (max-width: 760px) { .tts-notice { bottom: calc(78px + env(safe-area-inset-bottom)); } }
 .mistake-ctx { font-size: 1.25rem; line-height: 1.6; }
 .mistake-frag { text-decoration: underline wavy #dc2626; text-underline-offset: 4px; background: rgba(220, 38, 38, 0.1); border-radius: 4px; padding: 0 2px; }
+.mistake-answer .answer-area { width: 100%; min-height: 3.2em; resize: vertical; line-height: 1.5; font-size: 1.05rem; overflow: hidden; }
