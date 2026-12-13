@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MISTAKE_CATEGORIES, useStore } from '../lib/store';
+import { MISTAKE_CATEGORIES, categoryLabel, useStore } from '../lib/store';
 import { isLlmConfigured } from '../lib/ai/providers';
 import { SpeakButton } from '../components/Speak';
 import { Card, ProgressBar } from '../components/ui';
@@ -30,7 +30,7 @@ export function Mistakes() {
           {Object.keys(counts).length === 0 && <p className="muted">Пока нет ошибок. Напишите текст или поговорите с ИИ.</p>}
           {MISTAKE_CATEGORIES.filter((c) => counts[c]).sort((a, b) => counts[b] - counts[a]).map((c) => (
             <button key={c} className={`stat-row as-button ${cat === c ? 'active' : ''}`} onClick={() => setCat(cat === c ? '' : c)}>
-              <span className="stat-label">{c}</span>
+              <span className="stat-label">{categoryLabel(c)}</span>
               <ProgressBar value={counts[c] / max} />
               <span className="stat-val">{counts[c]}</span>
             </button>
@@ -53,7 +53,7 @@ export function Mistakes() {
               <li key={m.id} className={m.resolved ? 'resolved' : ''}>
                 <div>
                   <span className="strike">{m.original}</span> → <strong className="ok-text de">{m.correction}</strong>{' '}
-                  <SpeakButton text={m.correction} /> <span className="pill">{m.category}</span>
+                  <SpeakButton text={m.correction} /> <span className="pill">{categoryLabel(m.category)}</span>
                 </div>
                 {m.ruleRu && <div className="err-rule small">{m.ruleRu}</div>}
                 <div className="muted">{m.explanationRu}</div>

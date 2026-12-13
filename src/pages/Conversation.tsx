@@ -4,6 +4,7 @@ import { allUnits, levels, getUnit } from '../content';
 import { currentUnitId, unitStatus, useStore } from '../lib/store';
 import { isLlmConfigured } from '../lib/ai/providers';
 import { ConversationPanel } from '../components/ConversationPanel';
+import { isHebrew } from '../lib/lang';
 import { AiRequired, Card } from '../components/ui';
 
 interface Scenario {
@@ -15,7 +16,46 @@ interface Scenario {
   unitId?: string;
 }
 
-const FREE: Omit<Scenario, 'level'>[] = [
+const FREE_HE: Omit<Scenario, 'level'>[] = [
+  {
+    title: 'שיחת חולין: איך היה השבוע?',
+    role: 'You are Noa, a friendly neighbour in Haifa. You meet the learner in the stairwell and chat casually about the week.',
+    opener: 'היי, מה נשמע? איך היה השבוע שלך?',
+    tasksRu: ['Расскажите о своей неделе', 'Задайте встречные вопросы', 'Договоритесь выпить кофе на выходных'],
+  },
+  {
+    title: 'בקופת חולים',
+    role: 'You are Dr. Levi, a family doctor at Kupat Holim. The patient comes with complaints. Ask about symptoms, how long, medication, and give advice.',
+    opener: 'בוקר טוב, שב בבקשה. מה קרה?',
+    tasksRu: ['Опишите симптомы', 'Ответьте на уточняющие вопросы', 'Уточните рекомендации врача'],
+  },
+  {
+    title: 'בשוק',
+    role: 'You are Avi, a talkative vegetable seller at the Carmel market in Tel Aviv. You praise your goods, name prices in shekels and like to bargain a little.',
+    opener: 'בוא, בוא! עגבניות טריות, מלפפונים, הכול טרי! מה אתה צריך?',
+    tasksRu: ['Спросите цены', 'Купите 3–4 продукта', 'Поторгуйтесь и расплатитесь'],
+  },
+  {
+    title: 'ראיון עבודה',
+    role: 'You are Michal, HR manager of a hi-tech company in Herzliya. You interview the candidate: experience, strengths, why this job, Hebrew level, and ask follow-up questions.',
+    opener: 'שלום, נעים מאוד. ספר לי קצת על עצמך ועל הניסיון שלך.',
+    tasksRu: ['Представьтесь и опишите опыт', 'Объясните мотивацию', 'Задайте вопросы о работе'],
+  },
+  {
+    title: 'שכירת דירה',
+    role: 'You are Mr. Cohen, a landlord in Jerusalem showing a 3-room apartment. You want to know who the tenant is and talk about rent, arnona and the vaad bayit.',
+    opener: 'שלום, תיכנס! זה הסלון, ופה משמאל המטבח. מה אתה רוצה לדעת?',
+    tasksRu: ['Спросите о квартире и расходах (арнона, ваад-байт)', 'Расскажите о себе как о жильце', 'Договоритесь о следующем шаге'],
+  },
+  {
+    title: 'דיון: לגור בעיר או בקיבוץ?',
+    role: 'You are the moderator of a discussion and deliberately take the opposite position to the learner. Ask for arguments and examples. Keep the Hebrew at B1 level.',
+    opener: 'הרבה משפחות עוזבות היום את העיר הגדולה. איפה לדעתך טוב יותר לגור — בעיר או בקיבוץ?',
+    tasksRu: ['Сформулируйте позицию', 'Приведите аргументы и примеры', 'Отреагируйте на контраргументы', 'Подведите итог'],
+  },
+];
+
+const FREE_DE: Omit<Scenario, 'level'>[] = [
   {
     title: 'Smalltalk: Wie war deine Woche?',
     role: 'Du bist Lena, eine freundliche Kollegin aus Hamburg. Ihr trefft euch in der Kaffeeküche und plaudert locker.',
@@ -53,6 +93,8 @@ const FREE: Omit<Scenario, 'level'>[] = [
     tasksRu: ['Объясните проблему с товаром', 'Настойчиво и вежливо добейтесь возврата или обмена'],
   },
 ];
+
+const FREE = isHebrew() ? FREE_HE : FREE_DE;
 
 export function Conversation() {
   const s = useStore();
@@ -135,13 +177,15 @@ export function Conversation() {
               setScenario({
                 title: custom,
                 level,
-                role: `Du bist ein interessierter, freundlicher Gesprächspartner aus Deutschland. Ihr sprecht über das Thema: ${custom}. Stelle offene Fragen, bringe eigene Meinungen ein.`,
-                opener: `Lass uns über „${custom}“ sprechen. Was denkst du darüber?`,
+                role: isHebrew()
+                  ? `You are an interested, friendly conversation partner from Israel. You talk about the topic: ${custom}. Ask open questions and share your own opinions.`
+                  : `Du bist ein interessierter, freundlicher Gesprächspartner aus Deutschland. Ihr sprecht über das Thema: ${custom}. Stelle offene Fragen, bringe eigene Meinungen ein.`,
+                opener: isHebrew() ? `בוא נדבר על "${custom}". מה אתה חושב על זה?` : `Lass uns über „${custom}“ sprechen. Was denkst du darüber?`,
                 tasksRu: ['Выскажите мнение', 'Аргументируйте', 'Задавайте вопросы'],
               });
             }}
           >
-            <input className="text-input" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Например: Reisen nach Japan" />
+            <input className="text-input" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={isHebrew() ? 'Например: путешествие в Эйлат' : 'Например: Reisen nach Japan'} />
             <button className="btn">Начать</button>
           </form>
         </Card>

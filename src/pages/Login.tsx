@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { SyncPanel } from '../components/SyncPanel';
 import { Card } from '../components/ui';
+import { isHebrew, lang } from '../lib/lang';
 
 export const SKIP_LOGIN_KEY = 'deutsch-trainer-sync-skip';
 
@@ -10,12 +11,18 @@ export function Login() {
   return (
     <div className="page narrow login-page">
       <div className="login-hero">
-        <span className="flag big-flag" aria-hidden>
-          <i />
-          <i />
-          <i />
-        </span>
-        <h1>Deutsch A1–C1</h1>
+        {isHebrew() ? (
+          <span className="flag-emoji" style={{ fontSize: '2.6rem' }} aria-hidden>
+            🇮🇱
+          </span>
+        ) : (
+          <span className="flag big-flag" aria-hidden>
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
+        <h1>{lang().title}</h1>
         <p className="muted">Вход на новом устройстве</p>
       </div>
       <Card className="highlight">

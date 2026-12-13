@@ -1,6 +1,7 @@
 import type { WritingFeedback } from '../lib/ai/prompts';
 import { ProgressBar } from './ui';
 import { SpeakButton } from './Speak';
+import { categoryLabel, type MistakeCategory } from '../lib/store';
 
 export function ErrorList({
   errors,
@@ -19,7 +20,7 @@ export function ErrorList({
             <SpeakButton text={e.correction} />
           </div>
           <div className="err-meta">
-            <span className="pill">{e.category}</span>
+            <span className="pill">{categoryLabel(e.category as MistakeCategory)}</span>
             {e.ruleRu && <strong className="err-rule">{e.ruleRu}</strong>}
           </div>
           {e.explanationRu && <div className="err-expl">{e.explanationRu}</div>}

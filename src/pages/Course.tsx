@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { getUnit, levels, unitsOfLevel } from "../content";
 import { unitSteps } from "../lib/steps";
 import { unitStatus, useStore } from "../lib/store";
+import { lang } from '../lib/lang';
 import { ProgressBar } from "../components/ui";
 
 const LEVEL_RU: Record<string, string> = {
@@ -76,7 +77,7 @@ export function Course() {
             <Link to="/exams" className="unit-card exam-card">
               <div className="unit-num">🎓</div>
               <div className="unit-body">
-                <div className="unit-title">Goethe-Zertifikat {lvl}</div>
+                <div className="unit-title">{lang().examName(lvl)}</div>
                 <div className="unit-sub">Пробные экзамены после уровня</div>
               </div>
             </Link>

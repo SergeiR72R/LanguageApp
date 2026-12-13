@@ -12,6 +12,7 @@ import { activeProfile, listProfiles } from '../lib/profiles';
 import { dailyGoalXp, levelInfo, todayXp, totalXp } from '../lib/gamification';
 import { allPlayers } from '../lib/compete';
 import { isSyncEnabled } from '../lib/sync';
+import { isHebrew, lang } from '../lib/lang';
 import { HeroCard } from '../components/HeroCard';
 
 function GoalRing({ value, goal }: { value: number; goal: number }) {
@@ -102,9 +103,9 @@ function itemView(item: PlanItem, due: number): { icon: string; title: string; s
     case 'words':
       return { icon: '🆕', title: 'Слова дня', sub: 'Новая порция из словаря курса · ~10 мин', to: '/words' };
     case 'verbs':
-      return { icon: '🔗', title: 'Управление глаголов', sub: 'Новые глаголы с предлогами и падежами · ~5 мин', to: '/verbs' };
+      return { icon: '🔗', title: 'Управление глаголов', sub: isHebrew() ? 'Новые глаголы с предлогами · ~5 мин' : 'Новые глаголы с предлогами и падежами · ~5 мин', to: '/verbs' };
     case 'exam':
-      return { icon: '🎓', title: `Пробный экзамен Goethe ${item.level}`, sub: 'Уровень пройден — проверьте готовность к экзамену', to: '/exams' };
+      return { icon: '🎓', title: `Пробный экзамен ${lang().examShort(item.level)}`, sub: 'Уровень пройден — проверьте готовность к экзамену', to: '/exams' };
   }
 }
 
@@ -143,7 +144,7 @@ export function Today() {
         <GoalRing value={todayXp(s)} goal={dailyGoalXp(s)} />
         <div>
           <h1>
-            Guten Tag{listProfiles().length > 1 ? `, ${activeProfile().name}` : ''}! ☀️
+            {isHebrew() ? 'Шалом' : 'Guten Tag'}{listProfiles().length > 1 ? `, ${activeProfile().name}` : ''}! ☀️
           </h1>
           <div className="muted">{formatDateRu(d)}</div>
           <div className="hero-stats">

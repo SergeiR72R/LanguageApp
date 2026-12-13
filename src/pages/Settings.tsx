@@ -5,7 +5,8 @@ import { separateProfiles } from '../lib/repair';
 import { isSyncEnabled, syncNow } from '../lib/sync';
 import { PROVIDERS, browserSttSupported, providerInfo } from '../lib/ai/providers';
 import { chat, listModels } from '../lib/ai/llm';
-import { AZURE_VOICES, germanVoices, onVoicesReady, speak } from '../lib/ai/tts';
+import { azureVoicePair, azureVoices, germanVoices, onVoicesReady, speak } from '../lib/ai/tts';
+import { isHebrew, lang } from '../lib/lang';
 import { Card, ErrorBox, Spinner } from '../components/ui';
 import { newProfilePrompt } from '../components/ProfileMenu';
 import { SyncPanel } from '../components/SyncPanel';
@@ -157,7 +158,17 @@ export function Settings() {
   const testLlm = async () => {
     setTest({ busy: true, msg: '', err: '' });
     try {
-      const r = await chat([{ role: 'user', content: 'Antworte mit einem kurzen deutschen Satz: Bist du bereit, mir beim Deutschlernen zu helfen?' }], 0.5);
+      const r = await chat(
+        [
+          {
+            role: 'user',
+            content: isHebrew()
+              ? 'Answer with one short Hebrew sentence: are you ready to help me learn Hebrew?'
+              : 'Antworte mit einem kurzen deutschen Satz: Bist du bereit, mir beim Deutschlernen zu helfen?',
+          },
+        ],
+        0.5,
+      );
       setTest({ busy: false, msg: `✅ ${r.slice(0, 200)}`, err: '' });
     } catch (e) {
       setTest({ busy: false, msg: '', err: (e as Error).message });
@@ -307,7 +318,7 @@ export function Settings() {
         {st.sttProvider === 'groq' ? (
           <>
             <p className="muted">
-              Whisper точно распознаёт немецкий и не «исправляет» ваши ошибки так сильно, как браузер, — это важно для анализа
+              Whisper точно распознаёт {lang().nameRu} и не «исправляет» ваши ошибки так сильно, как браузер, — это важно для анализа
               речи. Использует ключ Groq.
             </p>
             {st.llmProvider !== 'groq' && (
@@ -372,10 +383,10 @@ export function Settings() {
                 <label key={k} className="field">
                   {i === 0 ? 'Голос A (основной)' : 'Голос B (второй участник диалога)'}
                   <select
-                    value={st[k] || (i === 0 ? 'de-DE-SeraphinaMultilingualNeural' : 'de-DE-FlorianMultilingualNeural')}
+                    value={azureVoicePair()[i]}
                     onChange={(e) => s.updateSettings({ [k]: e.target.value })}
                   >
-                    {AZURE_VOICES.map((v) => (
+                    {azureVoices().map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.ru}
                       </option>
@@ -384,14 +395,21 @@ export function Settings() {
                 </label>
               ))}
             </div>
-            <button className="btn small" onClick={() => void speak('A: Hallo! Wie war dein Wochenende?\nB: Sehr schön, danke. Wir waren am Samstag im Kino.', { dialog: true, force: true })}>
+            <button className="btn small" onClick={() =>
+                void speak(
+                  isHebrew()
+                    ? 'A: שָׁלוֹם! אֵיךְ הָיָה סוֹף הַשָּׁבוּעַ?\nB: מְצוּיָּן, תּוֹדָה. בְּשַׁבָּת הָיִינוּ בַּיָּם.'
+                    : 'A: Hallo! Wie war dein Wochenende?\nB: Sehr schön, danke. Wir waren am Samstag im Kino.',
+                  { dialog: true, force: true },
+                )
+              }>
               🔊 Проверить голоса
             </button>
           </>
         ) : st.ttsProvider === 'browser' ? (
           <>
             <p className="muted">
-              Лучшие бесплатные голоса — в Microsoft Edge («… Online (Natural)») и Chrome («Google Deutsch»). Найдено немецких голосов:{' '}
+              Лучшие бесплатные голоса — в Microsoft Edge («… Online (Natural)») и Chrome («Google …»). Найдено голосов ({lang().nameRu}):{' '}
               {voices.length}.
             </p>
             <label className="field">
@@ -463,7 +481,7 @@ export function Settings() {
         <button
           className="btn"
           onClick={() =>
-            speak('Guten Tag! Ich lese Ihnen die Hörtexte vor. Übung macht den Meister.', {
+            speak(isHebrew() ? 'שָׁלוֹם! אֲנִי קוֹרֵאת לְךָ אֶת הַטְּקָסְטִים. לְאַט לְאַט מַגִּיעִים רָחוֹק.' : 'Guten Tag! Ich lese Ihnen die Hörtexte vor. Übung macht den Meister.', {
               force: true,
               onError: (e) => setTest({ busy: false, msg: '', err: e.message }),
             })

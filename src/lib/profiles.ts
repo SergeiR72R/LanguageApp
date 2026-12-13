@@ -8,6 +8,8 @@ export interface Profile {
   emoji: string;
   /** last rename / emoji change (ms) – used when syncing between devices */
   updatedAt?: number;
+  /** language this learner studies (default German) */
+  lang?: 'de' | 'he';
 }
 
 interface Registry {
@@ -77,7 +79,7 @@ export function switchProfile(id: string) {
 }
 
 /** Create a profile. API keys and voice settings are copied so they needn't be entered again. */
-export function createProfile(name: string, settings: unknown) {
+export function createProfile(name: string, settings: unknown, lang: 'de' | 'he' = 'de') {
   const r = read();
   const id = Math.random().toString(36).slice(2, 9);
   const emoji = EMOJIS[r.profiles.length % EMOJIS.length];
@@ -86,7 +88,9 @@ export function createProfile(name: string, settings: unknown) {
   } catch {
     /* ignore */
   }
-  write({ ...r, profiles: [...r.profiles, { id, name: name.trim() || `Профиль ${r.profiles.length + 1}`, emoji, updatedAt: Date.now() }], active: id });
+  const profile: Profile = { id, name: name.trim() || `Профиль ${r.profiles.length + 1}`, emoji, updatedAt: Date.now() };
+  if (lang !== 'de') profile.lang = lang;
+  write({ ...r, profiles: [...r.profiles, profile], active: id });
   reload();
 }
 

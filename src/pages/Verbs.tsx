@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { levels, rektionItems, type RektionEntry } from "../content";
+import { isHebrew } from "../lib/lang";
 import type { Level } from "../content/types";
 import { isMature } from "../lib/srs";
 import { useStore } from "../lib/store";
@@ -19,18 +20,20 @@ function VerbCard({ r, big }: { r: RektionEntry; big?: boolean }) {
         {r.prep ? (
           <span className="verb-prep">
             {r.prep}{" "}
-            <span className={`case case-${r.case.toLowerCase()}`}>
-              + {r.case}
-            </span>
+            {r.case && (
+              <span className={`case case-${r.case.toLowerCase()}`}>
+                + {r.case}
+              </span>
+            )}
           </span>
-        ) : (
+        ) : r.case && (
           <span
             className={`case case-${r.case === "Akk+Dat" ? "dat" : r.case.toLowerCase()}`}
           >
             {r.case === "Akk+Dat" ? "+ Dat + Akk" : `+ ${r.case}`}
           </span>
         )}
-        <SpeakButton text={`${r.verb}${r.prep ? ` ${r.prep}` : ""}`} />
+        <SpeakButton text={r.case ? `${r.verb}${r.prep ? ` ${r.prep}` : ""}` : r.example} />
       </div>
       <div className="verb-ru">{r.ru}</div>
       <div className="word-example">
@@ -157,6 +160,15 @@ export function Verbs() {
     <div className="page">
       <h1>🔗 Управление глаголов</h1>
       <Card className="highlight">
+        {isHebrew() ? (
+          <p>
+            Глаголы на иврите управляют своими предлогами, и часто не так, как в русском:{" "}
+            <strong>לְחַכּוֹת לְ־</strong> (ждать что-то), <strong>לְפַחֵד מִ־</strong> (бояться чего-то),{" "}
+            <strong>לַעֲזוֹר לְ־</strong> (помогать кому-то). Учите глагол вместе с предлогом и формами предлога с
+            местоимениями (לִי, עָלָיו, מִמֶּנָּה). Каждый день — несколько новых глаголов, дальше интервальное
+            повторение в разных форматах.
+          </p>
+        ) : (
         <p>
           Глаголы с предлогами и падежами нужно заучивать вместе:{" "}
           <strong>warten auf + Akk</strong>,{" "}
@@ -164,6 +176,7 @@ export function Verbs() {
           Каждый день — несколько новых глаголов, дальше интервальное повторение
           в разных форматах.
         </p>
+        )}
         <div className="stats-grid">
           <div className="stat">
             <div className="stat-num">{learning.length}</div>

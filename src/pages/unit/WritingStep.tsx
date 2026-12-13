@@ -9,6 +9,7 @@ import { profileScopedKey } from '../../lib/profiles';
 import { WritingFeedbackView } from '../../components/WritingFeedbackView';
 import { HandwritingUpload } from '../../components/HandwritingUpload';
 import { UmlautKeys } from '../../components/ExerciseView';
+import { isHebrew } from '../../lib/lang';
 import { AiRequired, Card, ErrorBox, Spinner } from '../../components/ui';
 
 const draftKey = (id: string) => profileScopedKey(`draft-writing-${id}`);
@@ -100,7 +101,7 @@ export function WritingStep({ unit, onNext }: { unit: Unit; onNext: () => void }
           rows={12}
           value={text}
           onChange={(e) => save(e.target.value)}
-          placeholder="Schreiben Sie hier… или загрузите фото рукописного текста"
+          placeholder={isHebrew() ? 'כתבו כאן… или загрузите фото текста, написанного от руки' : 'Schreiben Sie hier… или загрузите фото рукописного текста'}
           spellCheck={false}
         />
         <UmlautKeys

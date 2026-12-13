@@ -8,13 +8,14 @@ import { planItemKey } from '../lib/daily';
 import { today } from '../lib/date';
 import { checkMistakeAnswer, contradictsCorrection, correctedSentence, fixedSentence, mistakeContext } from '../lib/mistakeContext';
 import { dedupeCards } from '../lib/reviewQueue';
-import { dueCards, useStore, type Card as SrsCard, type Mistake } from '../lib/store';
+import { categoryLabel, dueCards, useStore, type Card as SrsCard, type Mistake } from '../lib/store';
 import { findVocab, withArticle } from '../lib/vocab';
 import { ExerciseView, UmlautKeys } from '../components/ExerciseView';
 import { SpeakButton } from '../components/Speak';
 import { WordCard } from './unit/VocabStep';
 import { Card, ProgressBar } from '../components/ui';
 import { sfx } from '../lib/sound';
+import { isHebrew } from '../lib/lang';
 import { confetti } from '../components/Celebrate';
 
 interface QueueItem {
@@ -98,7 +99,7 @@ function VocabReview({ card, onGrade }: { card: SrsCard; onGrade: (g: Grade) => 
 
   return (
     <div className="flash">
-      <div className="ex-instruction">{mode === 'listen' ? 'Прослушайте и напишите слово' : 'Переведите на немецкий'}{v.article ? ' (с артиклем)' : ''}</div>
+      <div className="ex-instruction">{mode === 'listen' ? 'Прослушайте и напишите слово' : `Переведите на ${isHebrew() ? 'иврит' : 'немецкий'}`}{v.article ? ' (с артиклем)' : ''}</div>
       {mode === 'listen' ? (
         <div className="flash-front">
           <SpeakButton text={target} className="big" label="Прослушать" />
@@ -163,7 +164,7 @@ function MistakeReview({ m, onGrade }: { m: Mistake; onGrade: (g: Grade) => void
   return (
     <div className="flash">
       <div className="ex-instruction">
-        {ctx ? 'Исправьте выделенное в своём предложении' : 'Исправьте свою ошибку'} · <span className="pill">{m.category}</span> · из{' '}
+        {ctx ? 'Исправьте выделенное в своём предложении' : 'Исправьте свою ошибку'} · <span className="pill">{categoryLabel(m.category)}</span> · из{' '}
         {m.source === 'writing' ? 'письма' : m.source === 'speaking' ? 'разговора' : 'упражнения'}
       </div>
       {ctx ? (

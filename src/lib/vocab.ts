@@ -1,6 +1,7 @@
 import type { ChoiceExercise, Unit, VocabItem } from '../content/types';
 import { allUnits, wordBank } from '../content';
 import { shuffle } from './grading';
+import { isHebrew, lang } from './lang';
 
 export const withArticle = (v: VocabItem) => (v.article ? `${v.article} ${v.de}` : v.de);
 
@@ -18,14 +19,28 @@ export function vocabChoiceFrom(list: VocabItem[], idx: number, seed = idx): Cho
   const options = shuffle([v, ...distract], seed + 1).map(withArticle);
   return {
     type: 'choice',
-    prompt: `Как по-немецки: «${v.ru}»?`,
+    prompt: `Как ${lang().inRu}: «${v.ru}»?`,
     options,
     answer: options.indexOf(withArticle(v)),
     explanationRu: `${withArticle(v)}${v.plural ? ` (мн. ч. ${v.plural})` : ''}${v.forms ? ` — ${v.forms}` : ''}. Пример: ${v.example}`,
   };
 }
 
+const GENDER_OPTS = ['мужской род (זָכָר)', 'женский род (נְקֵבָה)'];
+
+/** Hebrew: «זָכָר / נְקֵבָה» */
+export const genderLabel = (v: VocabItem) => (v.gender === 'm' ? 'м. р.' : v.gender === 'f' ? 'ж. р.' : '');
+
 export function articleChoice(v: VocabItem): ChoiceExercise {
+  if (!v.article && v.gender) {
+    return {
+      type: 'choice',
+      prompt: `${v.de} (${v.ru}) — какого рода это слово?`,
+      options: GENDER_OPTS,
+      answer: v.gender === 'm' ? 0 : 1,
+      explanationRu: `${v.de} — ${v.gender === 'm' ? 'мужской' : 'женский'} род${v.plural ? `, мн. ч. ${v.plural}` : ''}. ${v.example}`,
+    };
+  }
   const opts = ['der', 'die', 'das'];
   return {
     type: 'choice',
@@ -56,6 +71,7 @@ function umlautLast(word: string): string {
 export function pluralForm(v: VocabItem): string | undefined {
   const p = v.plural?.trim();
   if (!p) return undefined;
+  if (isHebrew()) return p;
   if (p === '–' || p === '—' || /^(kein|нет|ohne)/i.test(p)) return 'нет мн. ч.';
   if (/nur\s*pl|только/i.test(p)) return 'только мн. ч.';
   // strip any article for the singular part

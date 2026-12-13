@@ -7,6 +7,7 @@ import { isLlmConfigured } from '../lib/ai/providers';
 import { assessSample } from '../lib/ai/prompts';
 import { countWords } from '../lib/grading';
 import { Card, ErrorBox, ProgressBar, Spinner } from '../components/ui';
+import { isHebrew, lang } from '../lib/lang';
 import { speak, stopSpeaking } from '../lib/ai/tts';
 
 const SKILL_RU: Record<string, string> = { grammar: 'Грамматика', vocab: 'Лексика', reading: 'Чтение', listening: 'Аудирование' };
@@ -98,7 +99,7 @@ export function Placement() {
         <h1>Тест на определение уровня</h1>
         <Card>
           <ul>
-            <li>{items.length} вопросов от A1 до C1: грамматика, лексика, чтение и аудирование. Если вопросы станут слишком сложными, тест закончится раньше.</li>
+            <li>{items.length} вопросов от A1 до {lang().levels[lang().levels.length - 1]}: грамматика, лексика, чтение и аудирование. Если вопросы станут слишком сложными, тест закончится раньше.</li>
             <li>Вопросы постепенно усложняются. Если уровень явно слишком сложный, тест завершится раньше.</li>
             <li>Не угадывайте — если не знаете, нажмите «Не знаю». Так результат будет точнее.</li>
             <li>Для аудирования включите звук. Текст можно прослушать до 2 раз.</li>
@@ -153,10 +154,10 @@ export function Placement() {
         <h1>Письменная часть (по желанию)</h1>
         <Card>
           <p>
-            Напишите 80–150 слов о себе по-немецки: чем вы занимаетесь, зачем учите немецкий, что планируете на будущее. ИИ
+            Напишите 80–150 слов о себе {lang().inRu}: чем вы занимаетесь, зачем учите {lang().nameRu}, что планируете на будущее. ИИ
             оценит уровень письма.
           </p>
-          <textarea className="writing-area" rows={8} value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Ich heiße …" />
+          <textarea className="writing-area" rows={8} value={sample} onChange={(e) => setSample(e.target.value)} placeholder={isHebrew() ? 'קוראים לי …' : 'Ich heiße …'} />
           <div className="row">
             <span className="muted">{countWords(sample)} слов</span>
             <button className="btn primary" disabled={busy || countWords(sample) < 30} onClick={sendSample}>
@@ -192,7 +193,9 @@ export function Placement() {
             (rec?.level === 'A2' ? 'Основы A2 знакомы частично — продолжите A2 со второй половины.' : 'Уровень A2 освоен — курс начнётся с B1.')}
           {r.estimated === 'B1' &&
             (rec?.level === 'B1'
-              ? 'Уровень B1 освоен частично — продолжите B1, чтобы закрыть пробелы.'
+              ? rec.order > 1 && !lang().levels.includes('B2')
+                ? 'Основы B1 знакомы — продолжите со второй половины B1 (это последний уровень курса).'
+                : 'Уровень B1 освоен частично — продолжите B1, чтобы закрыть пробелы.'
               : 'Уровень B1 освоен — поэтому следующий шаг курса начинается с B2.')}
           {r.estimated === 'B2' && 'Уровень B2 освоен — следующий шаг курса: C1.'}
           {r.estimated === 'C1+' && 'Уровень C1 и выше. Курс C1 поможет систематизировать и закрепить сложные темы.'}

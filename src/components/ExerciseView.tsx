@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isHebrew } from '../lib/lang';
 import type { Exercise } from '../content/types';
 import { checkAnswer, normalize, shuffle, type CheckResult } from '../lib/grading';
 import { fillGaps } from '../lib/exerciseCheck';
@@ -293,8 +294,81 @@ function ChoiceHotkeys({ ex, disabled, onPick }: { ex: Exercise; disabled: boole
   return null;
 }
 
-/** ä ö ü ß buttons for keyboards without a German layout (labelled, so they are not mistaken for a hint). */
+/** Edit the focused text field directly (backspace / space), so it works with any controlled input. */
+function editFocused(edit: (value: string, start: number, end: number) => [string, number]): void {
+  const el = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+  if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? el.value.length;
+  const [value, pos] = edit(el.value, start, end);
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
+  setter?.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  requestAnimationFrame(() => el.setSelectionRange(pos, pos));
+}
+
+/** Israeli keyboard layout (SI-1452) */
+const HE_ROWS = [
+  ['ק', 'ר', 'א', 'ט', 'ו', 'ן', 'ם', 'פ'],
+  ['ש', 'ד', 'ג', 'כ', 'ע', 'י', 'ח', 'ל', 'ך', 'ף'],
+  ['ז', 'ס', 'ב', 'ה', 'נ', 'מ', 'צ', 'ת', 'ץ'],
+];
+const HE_KEYS_PREF = 'he-keyboard-open';
+
+/** On-screen Hebrew keyboard for computers without a Hebrew layout (phones have their own). */
+function HebrewKeys({ onInsert }: { onInsert: (ch: string) => void }) {
+  const [open, setOpen] = useState(() => {
+    try {
+      const v = localStorage.getItem(HE_KEYS_PREF);
+      if (v !== null) return v === '1';
+    } catch {
+      /* ignore */
+    }
+    return typeof matchMedia === 'undefined' || !matchMedia('(pointer: coarse)').matches;
+  });
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(HE_KEYS_PREF, open ? '0' : '1');
+    } catch {
+      /* ignore */
+    }
+  };
+  const key = (ch: string, label = ch, cls = '', act?: () => void) => (
+    <button key={label} type="button" className={`key ${cls}`} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={act ?? (() => onInsert(ch))}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="he-keys" dir="ltr">
+      <button type="button" className="btn ghost small" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={toggle}>
+        ⌨️ {open ? 'скрыть клавиатуру иврита' : 'клавиатура иврита'}
+      </button>
+      {open && (
+        <div className="he-rows" aria-label="Клавиатура иврита">
+          {HE_ROWS.map((row, i) => (
+            <div key={i} className="he-row" dir="rtl">
+              {row.map((ch) => key(ch))}
+            </div>
+          ))}
+          <div className="he-row">
+            {key('׳', '׳', 'small-key')}
+            {key(' ', 'пробел', 'space')}
+            {key('', '⌫', 'small-key', () => editFocused((v, a, b) => (a !== b ? [v.slice(0, a) + v.slice(b), a] : a > 0 ? [v.slice(0, a - 1) + v.slice(b), a - 1] : [v, 0])))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** ä ö ü ß buttons for keyboards without a German layout (labelled, so they are not mistaken for a hint). Hebrew: a full keyboard. */
 export function UmlautKeys({ onInsert }: { onInsert: (ch: string) => void }) {
+  if (isHebrew()) return <HebrewKeys onInsert={onInsert} />;
+  return <GermanKeys onInsert={onInsert} />;
+}
+
+function GermanKeys({ onInsert }: { onInsert: (ch: string) => void }) {
   const [upper, setUpper] = useState(false);
   const keys = upper ? ['Ä', 'Ö', 'Ü'] : ['ä', 'ö', 'ü', 'ß'];
   return (

@@ -6,6 +6,7 @@ import { allUnits, unitIndex } from '../content';
 import type { AvatarState } from './avatar/catalog';
 import { today as todayStr } from './date';
 import { newSrs, schedule, type Grade, type SrsState } from './srs';
+import { langCode } from './lang';
 import type { StepId } from './steps';
 
 export type LlmProvider = 'groq' | 'gemini' | 'openrouter' | 'custom';
@@ -133,6 +134,26 @@ export const MISTAKE_CATEGORIES: MistakeCategory[] = [
   'Stil/Register',
   'Sonstiges',
 ];
+
+/** Display name of a category: German grammar terms for German, Russian ones for the Hebrew course. */
+const CATEGORY_RU_HE: Record<MistakeCategory, string> = {
+  'Artikel/Genus': 'Род и согласование',
+  Kasus: 'את и смихут',
+  Adjektivendung: 'Согласование прилагательных',
+  'Verbform/Konjugation': 'Форма глагола (биньян)',
+  Zeitform: 'Время глагола',
+  Wortstellung: 'Порядок слов',
+  'Präposition': 'Предлоги',
+  'Konjunktiv/Modus': 'Условные и повелит. формы',
+  Passiv: 'Пассив',
+  'Wortschatz/Lexik': 'Выбор слова',
+  Rechtschreibung: 'Орфография',
+  Zeichensetzung: 'Пунктуация',
+  Aussprache: 'Произношение',
+  'Stil/Register': 'Стиль',
+  Sonstiges: 'Другое',
+};
+export const categoryLabel = (c: MistakeCategory): string => (langCode() === 'he' ? CATEGORY_RU_HE[c] ?? c : c);
 
 export interface Mistake {
   id: string;

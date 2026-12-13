@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
 import type { ListeningText, ReadingText, Task, TaskItem } from '../content/types';
 import { prefetchSpeech, resumeSpeaking, speak, stopSpeaking, voiceFor } from '../lib/ai/tts';
+import { isHebrew } from '../lib/lang';
+
+const tfDefault = (): [string, string] => (isHebrew() ? ['נָכוֹן', 'לֹא נָכוֹן'] : ['Richtig', 'Falsch']);
 import { SpeakButton, usePrepareTimer } from './Speak';
 
 /** Answers keyed by "<prefix>.<task>.<item>": number for mc/match (-1 = none), boolean for tf. */
@@ -32,7 +35,7 @@ export function scoreTasks(tasks: Task[], answers: Answers, prefix: string): { c
 function correctLabel(task: Task, item: TaskItem): string {
   if (item.kind === 'mc') return `${LETTERS[item.answer]}) ${item.options[item.answer]}`;
   if (item.kind === 'tf') {
-    const [y, n] = task.tfLabels ?? ['Richtig', 'Falsch'];
+    const [y, n] = task.tfLabels ?? tfDefault();
     return item.answer ? y : n;
   }
   return item.answer === -1 ? '0 — нет подходящего варианта' : `${LETTERS[item.answer]}) ${task.options?.[item.answer] ?? ''}`;
@@ -56,7 +59,7 @@ export function TaskBlock({
   reveal: boolean;
   numberFrom?: number;
 }) {
-  const [y, n] = task.tfLabels ?? ['Richtig', 'Falsch'];
+  const [y, n] = task.tfLabels ?? tfDefault();
   const hasMatch = task.items.some((i) => i.kind === 'match');
   return (
     <div className="task">

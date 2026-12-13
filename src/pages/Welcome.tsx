@@ -6,6 +6,7 @@ import { Card } from '../components/ui';
 import { isSyncEnabled } from '../lib/sync';
 import { ProfileMenu } from '../components/ProfileMenu';
 import { activeProfile, listProfiles } from '../lib/profiles';
+import { isHebrew, lang } from '../lib/lang';
 
 export function Welcome() {
   const setStartUnit = useStore((s) => s.setStartUnit);
@@ -25,11 +26,14 @@ export function Welcome() {
   return (
     <div className="page narrow">
       <div className="row between wrap">
-        <h1>Willkommen{listProfiles().length > 1 ? `, ${activeProfile().name}` : ''}! 👋</h1>
+        <h1>
+          {isHebrew() ? 'Добро пожаловать' : 'Willkommen'}
+          {listProfiles().length > 1 ? `, ${activeProfile().name}` : ''}! 👋
+        </h1>
         <ProfileMenu compact />
       </div>
       <p className="lead">
-        Персональный тренажёр немецкого от A1 (с нуля) до C1: слова, грамматика, аудирование, письмо и разговор с ИИ. Курс идёт
+        Персональный тренажёр {lang().nameRuGen} от A1 (с нуля) до {lang().levels[lang().levels.length - 1]}: слова, грамматика, аудирование, письмо и разговор с ИИ. Курс идёт
         последовательно — {allUnits.length} юнитов, каждый из 7 шагов, а интервальные повторения закрепляют пройденное.
       </p>
 
@@ -40,11 +44,19 @@ export function Welcome() {
       )}
 
       <Card className="highlight">
-        <h2>🌱 Совсем не знаете немецкий?</h2>
-        <p>
-          Курс начнётся с алфавита: буквы, звуки и правила чтения с озвучкой, затем первые слова и фразы. Всё объясняется
-          по-русски, у новых слов есть подсказка произношения русскими буквами.
-        </p>
+        <h2>🌱 Совсем не знаете {lang().nameRu}?</h2>
+        {isHebrew() ? (
+          <p>
+            Курс начнётся с алфавита: печатные буквы для чтения и прописные для письма от руки, огласовки (никуд) и правила
+            чтения справа налево — всё с озвучкой. Затем первые слова и фразы. Всё объясняется по-русски, у каждого слова есть
+            транскрипция русскими буквами. На уровнях A1–A2 тексты с огласовками, к B1 — уже без них, как в жизни.
+          </p>
+        ) : (
+          <p>
+            Курс начнётся с алфавита: буквы, звуки и правила чтения с озвучкой, затем первые слова и фразы. Всё объясняется
+            по-русски, у новых слов есть подсказка произношения русскими буквами.
+          </p>
+        )}
         <button className="btn primary big" onClick={() => startAt('A1')}>
           Начать с нуля (A1) →
         </button>
@@ -76,18 +88,18 @@ export function Welcome() {
       <Card>
         <h3>Или начать без теста</h3>
         <div className="row wrap">
-          <button className="btn" onClick={() => startAt('A2')}>
-            Начать с A2
-          </button>
-          <button className="btn" onClick={() => startAt('B1')}>
-            Начать с B1
-          </button>
-          <button className="btn" onClick={() => startAt('B2')}>
-            Начать с B2
-          </button>
-          <button className="btn" onClick={() => startAt('C1')}>
-            Начать с C1
-          </button>
+          {lang()
+            .levels.filter((l) => l !== 'A1')
+            .map((l) => (
+              <button key={l} className="btn" onClick={() => startAt(l)}>
+                Начать с {l}
+              </button>
+            ))}
+          {isHebrew() && (
+            <button className="btn" onClick={() => startAt('A1')}>
+              Начать с A1 (алфавит)
+            </button>
+          )}
           {startUnitId && (
             <Link className="btn ghost" to="/">
               Вернуться к курсу

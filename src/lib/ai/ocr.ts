@@ -1,5 +1,6 @@
 import { useStore } from '../store';
 import { AiError } from './llm';
+import { isHebrew } from '../lang';
 
 /** Shrink the photo before upload (phones produce 5–12 MB images). */
 export async function imageToDataUrl(file: File, maxSide = 1800): Promise<string> {
@@ -13,10 +14,17 @@ export async function imageToDataUrl(file: File, maxSide = 1800): Promise<string
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
-const PROMPT = `Auf dem Bild ist ein handschriftlicher deutscher Text eines Deutschlernenden.
+const PROMPT_HE = `The image shows a handwritten Hebrew text by a learner of Hebrew, most likely in Hebrew cursive script (כתב יד), possibly in print letters.
+Transcribe it EXACTLY as written, with all of the learner's grammar and spelling errors, in Hebrew print letters without nikud. Correct NOTHING, add nothing, translate nothing.
+Keep paragraphs. Leave out crossed-out words. If a word is illegible, write your best guess and mark it with [?] right after it.
+Output ONLY the transcribed text, without comments.`;
+
+const PROMPT_DE = `Auf dem Bild ist ein handschriftlicher deutscher Text eines Deutschlernenden.
 Transkribiere ihn GENAU so, wie er geschrieben ist – mit allen Grammatik- und Rechtschreibfehlern des Lernenden. Korrigiere NICHTS, ergänze nichts, übersetze nichts.
 Behalte Absätze bei. Durchgestrichene Wörter weglassen. Wenn ein Wort unleserlich ist, schreibe deine beste Vermutung und markiere sie mit [?] direkt dahinter.
 Gib NUR den transkribierten Text aus, ohne Kommentar.`;
+
+const prompt = () => (isHebrew() ? PROMPT_HE : PROMPT_DE);
 
 /**
  * Handwriting → text with a free vision model:
@@ -43,7 +51,7 @@ export async function transcribeHandwriting(dataUrl: string): Promise<{ text: st
             {
               role: 'user',
               content: [
-                { type: 'text', text: PROMPT },
+                { type: 'text', text: prompt() },
                 { type: 'image_url', image_url: { url: dataUrl } },
               ],
             },

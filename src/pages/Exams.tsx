@@ -13,14 +13,24 @@ import { HandwritingUpload } from '../components/HandwritingUpload';
 import { ConversationPanel } from '../components/ConversationPanel';
 import { useSpeechInput } from '../components/useSpeechInput';
 import { AiRequired, Card, ErrorBox, ProgressBar, Spinner } from '../components/ui';
+import { isHebrew, lang } from '../lib/lang';
 
 type Module = ExamResult['module'];
-const MODULES: { id: Module; title: string; icon: string }[] = [
-  { id: 'lesen', title: 'Lesen', icon: '📖' },
-  { id: 'hoeren', title: 'Hören', icon: '🎧' },
-  { id: 'schreiben', title: 'Schreiben', icon: '✍️' },
-  { id: 'sprechen', title: 'Sprechen', icon: '🗣️' },
-];
+const MODULES: { id: Module; title: string; icon: string }[] = isHebrew()
+  ? [
+      { id: 'lesen', title: 'Чтение · קְרִיאָה', icon: '📖' },
+      { id: 'hoeren', title: 'Аудирование · הֲבָנַת הַנִּשְׁמָע', icon: '🎧' },
+      { id: 'schreiben', title: 'Письмо · כְּתִיבָה', icon: '✍️' },
+      { id: 'sprechen', title: 'Говорение · דִּיבּוּר', icon: '🗣️' },
+    ]
+  : [
+      { id: 'lesen', title: 'Lesen', icon: '📖' },
+      { id: 'hoeren', title: 'Hören', icon: '🎧' },
+      { id: 'schreiben', title: 'Schreiben', icon: '✍️' },
+      { id: 'sprechen', title: 'Sprechen', icon: '🗣️' },
+    ];
+/** "Teil 2" / "Часть 2" */
+const part = (n: number) => (isHebrew() ? `Часть ${n}` : `Teil ${n}`);
 const PASS = 60;
 
 function best(results: ExamResult[], examId: string, m: Module): number | undefined {
@@ -35,21 +45,28 @@ function PointsPill({ p }: { p?: number }) {
 
 export function Exams() {
   const results = useStore((s) => s.examResults);
-  const levels: Level[] = ['A1', 'A2', 'B1', 'B2', 'C1'];
+  const levels: Level[] = lang().levels;
   return (
     <div className="page">
-      <h1>🎓 Подготовка к экзамену Goethe-Zertifikat</h1>
+      <h1>🎓 {isHebrew() ? 'Пробные экзамены по ивриту' : 'Подготовка к экзамену Goethe-Zertifikat'}</h1>
+      {isHebrew() ? (
+        <p className="muted">
+          Пробные экзамены уровня — как итоговый экзамен ульпана: 4 модуля (чтение, аудирование, письмо, говорение), по 100 баллов.
+          Модуль сдан от 60 баллов. Модули можно сдавать по отдельности. Письмо и говорение оценивает ИИ (оценка ориентировочная).
+        </p>
+      ) : (
       <p className="muted">
         Пробные экзамены в формате Goethe-Zertifikat: 4 модуля (Lesen, Hören, Schreiben, Sprechen), по 100 баллов. Модуль сдан от
         60 баллов. Модули можно сдавать по отдельности, как на настоящем экзамене. Тексты оригинальные, формат и время — как на
         экзамене. Письмо и говорение оценивает ИИ по критериям Goethe (оценка ориентировочная).
       </p>
+      )}
       {levels.map((lvl) => {
         const list = exams.filter((e) => e.level === lvl);
         return (
           <section key={lvl} className="level-block">
             <h2>
-              <span className={`level-badge l-${lvl}`}>{lvl}</span> {lvl === 'A1' ? 'Goethe-Zertifikat A1: Start Deutsch 1' : `Goethe-Zertifikat ${lvl}`}
+              <span className={`level-badge l-${lvl}`}>{lvl}</span> {lang().examName(lvl)}
             </h2>
             {list.length === 0 && <p className="muted">Скоро.</p>}
             <div className="unit-grid">
@@ -148,7 +165,7 @@ export function ExamRunner() {
   return (
     <div className="page narrow">
       <div className="eyebrow">
-        <Link to="/exams">Экзамены</Link> / Goethe-Zertifikat {exam.level}
+        <Link to="/exams">Экзамены</Link> / {lang().examName(exam.level)}
       </div>
       <h1>{exam.title}</h1>
       <div className="grid-2">
@@ -236,7 +253,7 @@ function LesenModule({ exam, onExit }: { exam: MockExam; onExit: () => void }) {
       {exam.lesen.parts.map((p, i) => (
         <Card key={i}>
           <h3>
-            Teil {p.teil} · {p.title} <span className="pill">{p.textType}</span>
+            {part(p.teil)} · {p.title} <span className="pill">{p.textType}</span>
           </h3>
           <ReadingTexts r={p} />
           {p.tasks.map((t, ti) => (
@@ -274,7 +291,7 @@ function HoerenModule({ exam, onExit }: { exam: MockExam; onExit: () => void }) 
       )}
       {exam.hoeren.parts.map((p, i) => (
         <Card key={i}>
-          <h3>Teil {p.teil}</h3>
+          <h3>{part(p.teil)}</h3>
           <div className="task-instr">
             <div className="de">{p.instructionDe}</div>
             <div className="tiny muted">{p.instructionRu}</div>
@@ -327,7 +344,9 @@ function SchreibenModule({ exam, onExit }: { exam: MockExam; onExit: () => void 
         }
         const f = await checkWriting({
           level: exam.level,
-          task: `${t.instructionDe}\n${t.situationDe}\n(Register: ${t.register}, ca. ${t.minWords} Wörter, Goethe-Zertifikat ${exam.level} Schreiben Teil ${t.teil})`,
+          task: isHebrew()
+            ? `${t.instructionDe}\n${t.situationDe}\n(register: ${t.register}, about ${t.minWords} words, Hebrew level exam ${exam.level}, writing part ${t.teil})`
+            : `${t.instructionDe}\n${t.situationDe}\n(Register: ${t.register}, ca. ${t.minWords} Wörter, Goethe-Zertifikat ${exam.level} Schreiben Teil ${t.teil})`,
           points: t.points,
           text: texts[i],
         });
@@ -353,7 +372,7 @@ function SchreibenModule({ exam, onExit }: { exam: MockExam; onExit: () => void 
       {exam.schreiben.tasks.map((t, i) => (
         <Card key={i}>
           <div className="row between">
-            <h3>Teil {t.teil}</h3>
+            <h3>{part(t.teil)}</h3>
             <span className="pill">
               {fb ? `${pointsFor(t, fb[i])}/` : ''}
               {t.maxPoints} баллов · ~{t.minutes} мин
@@ -458,7 +477,7 @@ function SpeakingTaskView({ exam, t, onScored }: { exam: MockExam; t: ExamSpeaki
   return (
     <Card>
       <div className="row between">
-        <h3>Teil {t.teil}</h3>
+        <h3>{part(t.teil)}</h3>
         <span className="pill">
           {fb ? `${Math.round((fb.score / 100) * t.maxPoints)}/` : ''}
           {t.maxPoints} баллов · ~{t.minutes} мин
@@ -486,7 +505,11 @@ function SpeakingTaskView({ exam, t, onScored }: { exam: MockExam; t: ExamSpeaki
         <ConversationPanel
           level={exam.level}
           topic={t.situationDe.slice(0, 80)}
-          aiRole={`${t.aiRole}\nDies ist eine Prüfungssituation (Goethe-Zertifikat ${exam.level}, Sprechen Teil ${t.teil}). Sprich wie ein Prüfungspartner, nicht wie ein Lehrer.`}
+          aiRole={
+            isHebrew()
+              ? `${t.aiRole}\nThis is an exam situation (Hebrew level exam ${exam.level}, speaking part ${t.teil}). Speak like an exam partner, not like a teacher.`
+              : `${t.aiRole}\nDies ist eine Prüfungssituation (Goethe-Zertifikat ${exam.level}, Sprechen Teil ${t.teil}). Sprich wie ein Prüfungspartner, nicht wie ein Lehrer.`
+          }
           opener={t.opener}
           tasksRu={[t.instructionRu]}
           minTurns={5}

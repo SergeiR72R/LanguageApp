@@ -1,7 +1,11 @@
-/** Normalise a German answer for lenient comparison. */
+import { stripNikud, unfinal } from './lang';
+
+/** Normalise an answer for lenient comparison (German; Hebrew without nikud, maqaf = hyphen = space). */
 export function normalize(s: string): string {
-  return s
+  return stripNikud(s)
     .toLowerCase()
+    .replace(/[־‑–-](?=[\u05D0-\u05EA])|(?<=[\u05D0-\u05EA])[־‑–-]/g, ' ')
+    .replace(/[׳״]/g, (c) => (c === '׳' ? "'" : '"'))
     .replace(/[„“”"«»‚‘’']/g, '')
     .replace(/[.!?;:]+$/g, '')
     .replace(/\s*,\s*/g, ' ')
@@ -15,8 +19,12 @@ function fold(s: string): string {
     .replace(/ß/g, 'ss')
     .replace(/ä/g, 'ae')
     .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue');
+    .replace(/ü/g, 'ue')
+    .replace(/[ךםןףץ]/g, (c) => unfinal(c));
 }
+
+/** Hebrew spelling variants: full/defective spelling (extra ו / י) counts as "almost". */
+const hebrewSkeleton = (s: string) => s.replace(/(?<=[\u05D0-\u05EA])[וי](?=[\u05D0-\u05EA])/g, '');
 
 export function levenshtein(a: string, b: string): number {
   if (a === b) return 0;
@@ -49,7 +57,8 @@ export function checkAnswer(input: string, accepted: string[]): CheckResult {
   for (const a of accepted) {
     const fa = fold(a);
     if (fa === f) return 'almost';
-    if (fa.length >= 6 && levenshtein(fa, f) <= 1) return 'almost';
+    if (/[\u05D0-\u05EA]/.test(fa) && hebrewSkeleton(fa) === hebrewSkeleton(f)) return 'almost';
+    if (fa.length >= (/[\u05D0-\u05EA]/.test(fa) ? 5 : 6) && levenshtein(fa, f) <= 1) return 'almost';
   }
   return 'wrong';
 }

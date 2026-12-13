@@ -1,5 +1,6 @@
-// Content schema for the German A1–C1 course.
-// All explanations/translations for the learner are in Russian; learning material is in German.
+// Content schema for the German A1–C1 course and the Hebrew A1–B1 course (src/content/he).
+// All explanations/translations for the learner are in Russian; learning material is in German (or Hebrew).
+// Hebrew content uses the same fields: "de" holds the Hebrew text, "...De" fields hold Hebrew.
 
 export type Level = 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
 
@@ -24,6 +25,10 @@ export interface VocabItem {
   exampleRu: string;
   /** A1/A2: approximate pronunciation in Cyrillic with the stressed syllable in CAPITALS, e.g. "ГУ-тэн МОР-ген" */
   pronRu?: string;
+  /** Hebrew nouns (and adjectives given in one form): grammatical gender */
+  gender?: 'm' | 'f';
+  /** Hebrew: root, e.g. "כ-ת-ב" */
+  root?: string;
 }
 
 export interface ChoiceExercise {
@@ -294,8 +299,8 @@ export interface RektionItem {
   verb: string;
   /** preposition, e.g. "auf"; omit for verbs that govern a pure case (helfen + Dat) */
   prep?: string;
-  /** case after the preposition (or the object case if there is no preposition) */
-  case: RektionCase;
+  /** case after the preposition (or the object case if there is no preposition). Hebrew entries have none. */
+  case?: RektionCase;
   /** Russian meaning with the Russian government, e.g. "ждать (кого? что?)" */
   ru: string;
   /** natural German example sentence */

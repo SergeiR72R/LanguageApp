@@ -1,4 +1,5 @@
 import { useStore } from '../store';
+import { isHebrew, lang, stripNikud } from '../lang';
 
 /**
  * Pronunciation assessment with Azure AI Speech: compares the learner's audio with the reference text
@@ -138,11 +139,18 @@ export async function assessPronunciation(wav: Blob, referenceText: string): Pro
   const s = useStore.getState().settings;
   const key = s.keys.azure?.trim();
   if (!key) throw new Error('Не указан ключ Azure Speech. Откройте «Настройки».');
-  const config = { ReferenceText: referenceText, GradingSystem: 'HundredMark', Granularity: 'Phoneme', Dimension: 'Comprehensive', EnableProsodyAssessment: true };
+  // Hebrew: the reference without vowel points (Azure compares with plain spelling); prosody scoring is for English/German
+  const config = {
+    ReferenceText: isHebrew() ? stripNikud(referenceText) : referenceText,
+    GradingSystem: 'HundredMark',
+    Granularity: 'Phoneme',
+    Dimension: 'Comprehensive',
+    EnableProsodyAssessment: !isHebrew(),
+  };
   const header = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(config))));
   let res: Response;
   try {
-    res = await fetch(`https://${AZURE_REGION}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=de-DE&format=detailed`, {
+    res = await fetch(`https://${AZURE_REGION}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=${lang().locale}&format=detailed`, {
       method: 'POST',
       headers: {
         'Ocp-Apim-Subscription-Key': key,
@@ -185,12 +193,21 @@ const TIPS: [RegExp, string][] = [
   [/(?:aa|ee|oo|ah|eh|oh|uh)/i, 'Долгая гласная: тяните её дольше.'],
 ];
 
+const TIPS_HE: [RegExp, string][] = [
+  [/[חכך]/, 'ח / כ: «х» глубже в горле, с лёгким хрипом — как в «хорошо», только сильнее. Не путайте с ה (лёгкий выдох).'],
+  [/ר/, 'ר: израильское «р» — гортанное, как французское r: задняя часть языка у мягкого нёба, без вибрации кончика языка.'],
+  [/ה/, 'ה: лёгкий выдох, как английское h; в конце слова (‑ָה) не произносится.'],
+  [/ע|א/, 'א / ע: в современном иврите почти не слышны — просто гласный звук, без «г» и без хрипа.'],
+  [/צ/, 'צ: «ц», чётко и коротко.'],
+  [/[שׁשׂש]/, 'שׁ — «ш», שׂ — «с»: смотрите на точку над буквой (справа — ш, слева — с).'],
+];
+
 const DEFAULT_TIP = 'Послушайте образец 🔊 и повторите медленно и чётко, по слогам.';
 
 /** Russian hint for a weak word: the sound in its weakest syllable, else the first tricky sound of the word. */
 export function tipFor(word: string, weakest?: string): string {
   for (const f of [weakest, word]) {
-    const hit = f && TIPS.find(([re]) => re.test(f));
+    const hit = f && (isHebrew() ? TIPS_HE : TIPS).find(([re]) => re.test(f));
     if (hit) return hit[1];
   }
   return DEFAULT_TIP;

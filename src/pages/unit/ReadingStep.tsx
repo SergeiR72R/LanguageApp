@@ -3,6 +3,7 @@ import type { Unit } from '../../content/types';
 import { unitMore } from '../../content';
 import { useStore } from '../../lib/store';
 import { ReadingPractice } from '../../components/Tasks';
+import { isHebrew } from '../../lib/lang';
 import { Card } from '../../components/ui';
 
 export function ReadingStep({ unit, onNext }: { unit: Unit; onNext: () => void }) {
@@ -33,7 +34,7 @@ export function ReadingStep({ unit, onNext }: { unit: Unit; onNext: () => void }
   return (
     <div className="stack">
       <div className="info-box">
-        📖 Тексты и задания в формате экзамена Goethe ({unit.level}, модуль Lesen). Сначала прочитайте текст целиком, затем
+        📖 Тексты и задания в формате экзамена {isHebrew() ? `уровня ${unit.level} (модуль «Чтение»)` : `Goethe (${unit.level}, модуль Lesen)`}. Сначала прочитайте текст целиком, затем
         выполните задания. После проверки — объяснения к каждому ответу.
       </div>
       {texts.map((r, i) => (

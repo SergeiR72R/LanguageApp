@@ -9,6 +9,7 @@ import { Markdown } from '../../components/Markdown';
 import { Card } from '../../components/ui';
 import { PronunciationCheck } from '../../components/PronunciationCheck';
 import { isAzureConfigured } from '../../lib/ai/pronunciation';
+import { hasHebrew, isHebrew, stripNikud } from '../../lib/lang';
 
 /** Letters and sounds are spoken a little slower than normal speech. */
 const SLOW = 0.8;
@@ -75,7 +76,14 @@ function Tile({ it, open, onOpen }: { it: PhonicsItem; open: boolean; onOpen: ()
           void speak(it.say ?? it.examples[0]?.de ?? it.grapheme, { rate: SLOW }).catch(() => {});
         }}
       >
-        <span className="phon-grapheme de">{it.grapheme}</span>
+        {isHebrew() && hasHebrew(it.grapheme) ? (
+          <span className="phon-grapheme de ph-print-cursive" title="печатная · прописная">
+            <span>{it.grapheme}</span>
+            <span className="cursive">{stripNikud(it.grapheme)}</span>
+          </span>
+        ) : (
+          <span className="phon-grapheme de">{it.grapheme}</span>
+        )}
         <span className="phon-sound">{it.soundRu}</span>
       </button>
       {open && (
@@ -85,6 +93,12 @@ function Tile({ it, open, onOpen }: { it: PhonicsItem; open: boolean; onOpen: ()
             <div key={i} className="phon-ex">
               <SpeakButton text={e.de} rate={SLOW} />
               <strong className="de">{e.de}</strong> <span className="pron">[{e.pronRu}]</span> <span className="muted">— {e.ru}</span>
+              {isHebrew() && (
+                <span className="cursive phon-cursive" title="так пишут от руки">
+                  {' '}
+                  ✍ {stripNikud(e.de)}
+                </span>
+              )}
             </div>
           ))}
           {isAzureConfigured() && (
@@ -96,6 +110,33 @@ function Tile({ it, open, onOpen }: { it: PhonicsItem; open: boolean; onOpen: ()
         </div>
       )}
     </div>
+  );
+}
+
+const ALEF_BET = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת'.split('');
+
+/** All Hebrew letters: print and handwritten (cursive) form side by side. */
+function CursiveChart() {
+  return (
+    <Card>
+      <details>
+        <summary>
+          <strong>✍ Все буквы: печатные и прописные</strong>
+        </summary>
+        <p className="tiny muted">
+          Читаем печатные буквы (книги, вывески, экран), пишем от руки прописными. Конечные формы (ך ם ן ף ץ) пишутся только в
+          конце слова.
+        </p>
+        <div className="cursive-chart">
+          {ALEF_BET.map((ch) => (
+            <button key={ch} type="button" className="cursive-cell" onClick={() => void speak(ch, { rate: SLOW }).catch(() => {})}>
+              <span className="print">{ch}</span>
+              <span className="cursive">{ch}</span>
+            </button>
+          ))}
+        </div>
+      </details>
+    </Card>
   );
 }
 
@@ -164,6 +205,7 @@ export function PhonicsStep({ unit, onNext }: { unit: Unit; onNext: () => void }
           сами. В квадратных скобках — примерное звучание русскими буквами, ЗАГЛАВНЫМИ — ударный слог.
         </p>
       </Card>
+      {isHebrew() && <CursiveChart />}
       {lesson.groups.map((g, gi) => (
         <Card key={gi}>
           <h3>{g.titleRu}</h3>

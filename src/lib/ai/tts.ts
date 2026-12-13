@@ -1,13 +1,16 @@
 import { useStore } from '../store';
 import { AiError } from './llm';
+import { isHebrew, lang } from '../lang';
 
 // ---------------- Browser speechSynthesis ----------------
 
+/** Browser voices of the course language (German, or Hebrew — some systems still tag it "iw"). */
 export function germanVoices(): SpeechSynthesisVoice[] {
   if (typeof speechSynthesis === 'undefined') return [];
+  const prefixes = isHebrew() ? ['he', 'iw'] : ['de'];
   return speechSynthesis
     .getVoices()
-    .filter((v) => v.lang.toLowerCase().startsWith('de'))
+    .filter((v) => prefixes.some((p) => v.lang.toLowerCase().startsWith(p)))
     .sort((a, b) => score(b) - score(a));
 }
 
@@ -18,7 +21,7 @@ function score(v: SpeechSynthesisVoice): number {
   if (n.includes('natural') || n.includes('neural') || n.includes('online')) s += 10;
   if (n.includes('google')) s += 5;
   if (n.includes('premium') || n.includes('enhanced')) s += 6;
-  if (v.lang === 'de-DE') s += 2;
+  if (v.lang === lang().locale) s += 2;
   return s;
 }
 
@@ -73,7 +76,7 @@ async function speakBrowser(text: string, rate: number, voiceName: string, fallb
       if (signal.aborted) return resolve();
       if (i >= chunks.length) return resolve();
       const u = new SpeechSynthesisUtterance(chunks[i++].trim());
-      u.lang = voice?.lang ?? 'de-DE'; // without a voice object the browser still picks a German one by lang
+      u.lang = voice?.lang ?? lang().locale; // without a voice object the browser still picks one by lang
       if (voice) u.voice = voice;
       u.rate = rate;
       u.pitch = pitch;
@@ -133,9 +136,13 @@ async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
         },
       }
     : { voiceConfig: voice(s.geminiVoice) };
-  const prompt = dialog
-    ? `Lies diesen deutschen Dialog natürlich und deutlich vor, in normalem Sprechtempo:\n${text}`
-    : `Lies den folgenden deutschen Text natürlich und deutlich vor:\n${text}`;
+  const prompt = isHebrew()
+    ? dialog
+      ? `Read this Hebrew dialogue aloud naturally and clearly, in modern Israeli pronunciation, at a normal pace:\n${text}`
+      : `Read the following Hebrew text aloud naturally and clearly, in modern Israeli pronunciation:\n${text}`
+    : dialog
+      ? `Lies diesen deutschen Dialog natürlich und deutlich vor, in normalem Sprechtempo:\n${text}`
+      : `Lies den folgenden deutschen Text natürlich und deutlich vor:\n${text}`;
   // Model names change over time: try the configured one first, then known alternatives.
   const candidates = [...new Set([s.geminiTtsModel, ...GEMINI_TTS_FALLBACKS])].filter(Boolean);
   let res: Response | undefined;
@@ -177,7 +184,7 @@ async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
 
 // ---------------- Azure neural voices ----------------
 
-export const AZURE_VOICES: { id: string; ru: string }[] = [
+const AZURE_VOICES_DE: { id: string; ru: string }[] = [
   { id: 'de-DE-Seraphina:DragonHDLatestNeural', ru: 'Seraphina HD (жен., самая живая интонация)' },
   { id: 'de-DE-Florian:DragonHDLatestNeural', ru: 'Florian HD (муж., самая живая интонация)' },
   { id: 'de-DE-SeraphinaMultilingualNeural', ru: 'Seraphina (жен.)' },
@@ -194,6 +201,26 @@ export const AZURE_VOICES: { id: string; ru: string }[] = [
   { id: 'de-DE-RalfNeural', ru: 'Ralf (муж.)' },
 ];
 
+const AZURE_VOICES_HE: { id: string; ru: string }[] = [
+  { id: 'he-IL-HilaNeural', ru: 'Hila (жен.)' },
+  { id: 'he-IL-AvriNeural', ru: 'Avri (муж.)' },
+  { id: 'he-IL-Hila:DragonLatestNeural', ru: 'Hila, новая модель (жен.)' },
+];
+
+/** Azure voices of the course language */
+export const azureVoices = () => (isHebrew() ? AZURE_VOICES_HE : AZURE_VOICES_DE);
+/** kept for older imports */
+export const AZURE_VOICES = AZURE_VOICES_DE;
+
+/** The chosen Azure voices; a voice of another language (settings copied from a German profile) is replaced. */
+export function azureVoicePair(): [string, string] {
+  const s = useStore.getState().settings;
+  const loc = lang().locale;
+  const ok = (v?: string) => (v && v.startsWith(loc) ? v : '');
+  const [defA, defB] = isHebrew() ? ['he-IL-HilaNeural', 'he-IL-AvriNeural'] : ['de-DE-SeraphinaMultilingualNeural', 'de-DE-FlorianMultilingualNeural'];
+  return [ok(s.azureVoice) || defA, ok(s.azureVoiceB) || defB];
+}
+
 const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Azure Speech TTS (same key as pronunciation assessment, region westeurope): fast even for long texts. */
@@ -201,12 +228,13 @@ async function azureAudioUrl(text: string, dialog: boolean): Promise<string> {
   const s = useStore.getState().settings;
   const key = s.keys.azure?.trim();
   if (!key) throw new AiError('Для голосов Azure нужен ключ Azure Speech (Настройки).');
-  const a = s.azureVoice || 'de-DE-SeraphinaMultilingualNeural';
-  const b = s.azureVoiceB || 'de-DE-FlorianMultilingualNeural';
+  const [a, b] = azureVoicePair();
   const cacheKey = `azure|${a}|${b}|${dialog}|${text}`;
   const cached = audioCache.get(cacheKey);
   if (cached) return cached;
-  const extra = ['de-DE-AmalaNeural', 'de-DE-KlausNeural'];
+  // speakers C/D: further voices; Hebrew has only two, so they get a changed pitch
+  const extra = isHebrew() ? [a, b] : ['de-DE-AmalaNeural', 'de-DE-KlausNeural'];
+  const pitch = (idx: number) => (isHebrew() && idx >= 2 ? (idx === 2 ? '-12%' : '+12%') : '');
   const body = dialog
     ? text
         .split('\n')
@@ -216,7 +244,9 @@ async function azureAudioUrl(text: string, dialog: boolean): Promise<string> {
           const m = /^([ABCD]):\s*(.*)$/.exec(line);
           const idx = m ? 'ABCD'.indexOf(m[1]) : 0;
           const voice = [a, b, ...extra][idx] ?? a;
-          return `<voice name="${voice}">${xml(m ? m[2] : line)}<break time="350ms"/></voice>`;
+          const said = xml(m ? m[2] : line);
+          const p = pitch(idx);
+          return `<voice name="${voice}">${p ? `<prosody pitch="${p}">${said}</prosody>` : said}<break time="350ms"/></voice>`;
         })
         .join('')
     : `<voice name="${a}">${xml(text)}</voice>`;
@@ -225,7 +255,7 @@ async function azureAudioUrl(text: string, dialog: boolean): Promise<string> {
     res = await fetch('https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1', {
       method: 'POST',
       headers: { 'Ocp-Apim-Subscription-Key': key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3' },
-      body: `<speak version="1.0" xml:lang="de-DE">${body}</speak>`,
+      body: `<speak version="1.0" xml:lang="${lang().locale}">${body}</speak>`,
     });
   } catch {
     throw new AiError('Нет связи с Azure TTS.');
@@ -300,6 +330,8 @@ function engineFor(text: string, dialog: boolean, force = false): Engine {
   const s = useStore.getState().settings;
   const azure = !!s.keys.azure?.trim();
   if (s.ttsProvider === 'azure' && azure) return 'azure';
+  // Hebrew: Azure's Israeli voices are reliable; Gemini only without an Azure key
+  if (s.ttsProvider === 'gemini' && isHebrew() && azure) return 'azure';
   if (s.ttsProvider === 'gemini' && s.keys.gemini) {
     const moreThanTwo = dialog && /^[CD]:/m.test(text);
     if (moreThanTwo) return azure ? 'azure' : 'browser';
@@ -317,7 +349,7 @@ export function voiceFor(text: string, dialog = false): Engine {
 const pending = new Map<string, Promise<string>>();
 function remoteUrl(engine: Engine, text: string, dialog: boolean): Promise<string> {
   const s = useStore.getState().settings;
-  const k = `${engine}|${engine === 'azure' ? `${s.azureVoice}|${s.azureVoiceB}` : `${s.geminiVoice}|${s.geminiVoiceB}`}|${dialog}|${text}`;
+  const k = `${engine}|${engine === 'azure' ? azureVoicePair().join('|') : `${s.geminiVoice}|${s.geminiVoiceB}`}|${dialog}|${text}`;
   let p = pending.get(k);
   if (!p) {
     p = engine === 'azure' ? azureAudioUrl(text, dialog) : geminiAudioUrl(text, dialog);
@@ -345,7 +377,7 @@ export function resumeSpeaking(): void {
   b.audio.play().catch(() => b.resolve());
 }
 
-/** Speak German text with the configured engine. Resolves when finished or stopped. */
+/** Speak course-language text with the configured engine. Resolves when finished or stopped. */
 export async function speak(text: string, opts: SpeakOptions = {}): Promise<void> {
   stopSpeaking();
   const ctrl = new AbortController();

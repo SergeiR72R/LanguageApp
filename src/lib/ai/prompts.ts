@@ -4,6 +4,8 @@ import { chat, chatJson, type ChatMessage } from './llm';
 import { structuralProblem } from '../exerciseCheck';
 import { correctionHunks, isCovered } from '../textDiff';
 import { checkAnswer, normalize } from '../grading';
+import { isHebrew } from '../lang';
+import * as HE from './promptsHe';
 
 const CATS = MISTAKE_CATEGORIES.join(' | ');
 
@@ -13,7 +15,9 @@ const nextLevel = (l: Level): Level => (({ A1: 'A2', A2: 'B1', B1: 'B2', B2: 'C1
 
 /** Beginners: grade by what is expected at their level and keep explanations very simple. */
 const beginnerNote = (l: Level) =>
-  l === 'A1' || l === 'A2'
+  isHebrew()
+    ? HE.beginnerNote(l)
+    : l === 'A1' || l === 'A2'
     ? `
 Der Lernende ist Anfänger (${l}). Bewerte nach den Erwartungen für ${l} (kurze, einfache Sätze sind völlig in Ordnung), erkläre jeden Fehler sehr einfach (auf Russisch, ohne komplizierte Fachbegriffe) und konzentriere dich auf die wichtigsten Fehler (Verbform, Wortstellung, Artikel, Rechtschreibung).`
     : '';
@@ -52,7 +56,9 @@ async function completeErrors(text: string, corrected: string, describedRaw: AiE
         [
           {
             role: 'system',
-            content: `Du bist Deutschlehrer für russischsprachige Lernende (Niveau ${level}). Zu jeder nummerierten Korrektur (Original → korrigiert) erkläre kurz, was falsch war.
+            content: isHebrew()
+              ? HE.explainCorrections(level, CATS)
+              : `Du bist Deutschlehrer für russischsprachige Lernende (Niveau ${level}). Zu jeder nummerierten Korrektur (Original → korrigiert) erkläre kurz, was falsch war.
 "ruleRu": die Regel in wenigen Worten auf Russisch; "explanationRu": 1–2 Sätze auf Russisch; "category": eine aus ${CATS}.
 Antworte NUR mit JSON: {"items":[{"i":Nummer,"category":"...","ruleRu":"...","explanationRu":"..."}]} — für JEDE Nummer genau ein Eintrag.`,
           },
@@ -133,7 +139,7 @@ export async function checkWriting(params: {
   text: string;
   grammarFocus?: string;
 }): Promise<WritingFeedback> {
-  const messages: ChatMessage[] = [
+  const messages: ChatMessage[] = isHebrew() ? HE.writingMessages(params, CATS, nextLevel(params.level)) : [
     {
       role: 'system',
       content: `Du bist ein erfahrener Prüfer für Deutsch als Fremdsprache (Goethe/telc, GER). Der Lernende ist russischer Muttersprachler und lernt auf Niveau ${params.level}.
@@ -196,6 +202,7 @@ export interface TurnResult {
 
 /** Role prompt for the conversation partner: plain spoken replies, no analysis (that is a separate request). */
 export function conversationSystemPrompt(level: Level, role: string, tasks: string[]): string {
+  if (isHebrew()) return HE.conversationPrompt(level, role, tasks);
   return `${role}
 Du führst ein mündliches Gespräch mit einem Deutschlernenden (Muttersprache Russisch, Niveau ${level}).
 Regeln:
@@ -236,7 +243,9 @@ async function analyseUtterance(level: Level, question: string, answer: string):
     [
       {
         role: 'system',
-        content: `Ты опытный преподаватель немецкого языка для русскоговорящих (уровень ученика ${level}). Ученик устно ответил собеседнику; текст получен распознаванием речи.
+        content: isHebrew()
+          ? HE.analyseUtterance(level, CATS)
+          : `Ты опытный преподаватель немецкого языка для русскоговорящих (уровень ученика ${level}). Ученик устно ответил собеседнику; текст получен распознаванием речи.
 Найди ошибки ученика: грамматика, порядок слов, падежи, предлоги, окончания, выбор слов, неуместный регистр (например, «du» на собеседовании).
 НЕ считай ошибками: отсутствие знаков препинания, заглавные/строчные буквы, явно неверно распознанные слова.
 ${ERROR_STYLE}
@@ -261,7 +270,7 @@ export async function conversationTurn(system: string, history: ConversationTurn
   const messages: ChatMessage[] = [
     { role: 'system', content: system },
     // many models expect the dialogue to start with a user turn
-    ...(history[0]?.role === 'ai' ? [{ role: 'user' as const, content: '(Das Gespräch beginnt.)' }] : []),
+    ...(history[0]?.role === 'ai' ? [{ role: 'user' as const, content: isHebrew() ? '(השיחה מתחילה.)' : '(Das Gespräch beginnt.)' }] : []),
     ...history.map<ChatMessage>((t) => ({ role: t.role === 'ai' ? 'assistant' : 'user', content: t.text })),
   ];
   const lastUser = [...history].reverse().find((t) => t.role === 'user')?.text ?? '';
@@ -272,7 +281,15 @@ export async function conversationTurn(system: string, history: ConversationTurn
     if (isEcho(reply, history)) {
       reply = (
         await chat(
-          [...messages, { role: 'system', content: 'Deine letzte Antwort hat den Lernenden oder dich selbst wiederholt. Reagiere jetzt inhaltlich NEU auf seine letzte Aussage und stelle eine neue Frage.' }],
+          [
+            ...messages,
+            {
+              role: 'system',
+              content: isHebrew()
+                ? 'Your last answer repeated the learner or yourself. Now react in Hebrew to the content of his last statement in a NEW way and ask a new question.'
+                : 'Deine letzte Antwort hat den Lernenden oder dich selbst wiederholt. Reagiere jetzt inhaltlich NEU auf seine letzte Aussage und stelle eine neue Frage.',
+            },
+          ],
           0.9,
         )
       ).trim();
@@ -283,7 +300,7 @@ export async function conversationTurn(system: string, history: ConversationTurn
   const analysisTask = analyseUtterance(level, lastAi, lastUser).catch(() => ({ errors: [], betterVersion: '', tipRu: '' }));
 
   const [reply, analysis] = await Promise.all([replyTask, analysisTask]);
-  return { reply: reply || 'Entschuldigung, können Sie das noch einmal sagen?', ...analysis };
+  return { reply: reply || (isHebrew() ? 'סליחה, אתה יכול להגיד את זה שוב?' : 'Entschuldigung, können Sie das noch einmal sagen?'), ...analysis };
 }
 
 export interface ConversationSummary {
@@ -303,7 +320,9 @@ export async function summarizeConversation(level: Level, topic: string, history
     [
       {
         role: 'system',
-        content: `Du bist Prüfer für mündliche Prüfungen Deutsch (GER). Bewerte die Leistung des Lernenden (Russisch als Muttersprache, Zielniveau ${level}) im folgenden Gespräch zum Thema „${topic}“. Der Text stammt aus einer Spracherkennung. Antworte NUR mit JSON:
+        content: isHebrew()
+          ? HE.summarizeConversation(level, topic)
+          : `Du bist Prüfer für mündliche Prüfungen Deutsch (GER). Bewerte die Leistung des Lernenden (Russisch als Muttersprache, Zielniveau ${level}) im folgenden Gespräch zum Thema „${topic}“. Der Text stammt aus einer Spracherkennung. Antworte NUR mit JSON:
 {"cefr":"geschätztes Niveau","summaryRu":"Gesamteindruck auf Russisch","grammarRu":"Grammatik: typische Fehler und Muster (Russisch)","vocabularyRu":"Wortschatz (Russisch)","fluencyRu":"Flüssigkeit, Satzlänge, Interaktion (Russisch)","taskRu":"Wurde die Gesprächsaufgabe erfüllt? (Russisch)","recommendationsRu":["3-5 konkrete Empfehlungen auf Russisch"],"usefulPhrases":["5 nützliche deutsche Redemittel für dieses Thema"]}`,
       },
       { role: 'user', content: transcript },
@@ -334,7 +353,9 @@ export async function pronunciationFeedback(expected: string, recognized: string
     [
       {
         role: 'system',
-        content: `Du bist Aussprachetrainer für Deutsch (Lernende mit Muttersprache Russisch). Du bekommst den Zieltext und das, was eine Spracherkennung beim Vorlesen verstanden hat. Abweichungen deuten oft auf Ausspracheprobleme hin (z.B. ü/ö, ch [ç]/[x], r, Vokallänge, h, Endungen, Wortakzent). Antworte NUR mit JSON: {"feedbackRu":"2-4 Sätze auf Russisch: was gut war, was wahrscheinlich unklar ausgesprochen wurde","problemWords":[{"word":"Wort","tipRu":"konkreter Aussprachetipp auf Russisch, ggf. mit Lautschrift"}]}`,
+        content: isHebrew()
+          ? HE.pronunciationFeedback()
+          : `Du bist Aussprachetrainer für Deutsch (Lernende mit Muttersprache Russisch). Du bekommst den Zieltext und das, was eine Spracherkennung beim Vorlesen verstanden hat. Abweichungen deuten oft auf Ausspracheprobleme hin (z.B. ü/ö, ch [ç]/[x], r, Vokallänge, h, Endungen, Wortakzent). Antworte NUR mit JSON: {"feedbackRu":"2-4 Sätze auf Russisch: was gut war, was wahrscheinlich unklar ausgesprochen wurde","problemWords":[{"word":"Wort","tipRu":"konkreter Aussprachetipp auf Russisch, ggf. mit Lautschrift"}]}`,
       },
       { role: 'user', content: `Zieltext: ${expected}\nErkannt: ${recognized}\nUnsicher erkannte Stellen: ${unclear.join(' | ') || '—'}` },
     ],
@@ -396,7 +417,9 @@ export async function verifyExercises(level: Level, list: Exercise[]): Promise<E
     [
       {
         role: 'system',
-        content: `Du bist ein sehr genauer Deutschlehrer (Muttersprachler). Löse die Aufgaben (Niveau ${level}) selbst, ohne Lösungsschlüssel:
+        content: isHebrew()
+          ? HE.verifyExercises(level)
+          : `Du bist ein sehr genauer Deutschlehrer (Muttersprachler). Löse die Aufgaben (Niveau ${level}) selbst, ohne Lösungsschlüssel:
 - "choice": Welche Option (Index ab 0) passt grammatisch korrekt in die Lücke ___? Achte darauf, dass im Satz nach dem Einsetzen kein Wort doppelt steht.
 - "gap": Welches Wort / welche Wörter gehören in die Lücke ___? Gib nur den Lückentext zurück.
 - "check": Ist "proposed" eine korrekte Lösung der Aufgabe (bzw. ein korrekter, natürlicher deutscher Satz)? true/false.
@@ -467,12 +490,16 @@ async function generateExercisesRaw(params: {
     [
       {
         role: 'system',
-        content: `Du erstellst Grammatikübungen für Deutschlernende (Muttersprache Russisch), Niveau ${params.level}. Alle deutschen Sätze müssen 100% korrekt und natürlich sein. Prüfe jede Lösung doppelt: setze die Lösung in den Satz ein und lies ihn ganz — kein Wort darf doppelt stehen, die Lücke enthält nur, was im Satz fehlt. Bei "choice" darf genau EINE Option korrekt sein. Bei mehreren korrekten Lösungen (gap/transform) alle angeben. Mische die Formate. Antworte NUR mit JSON: {"exercises":[...]}.
+        content: isHebrew()
+          ? HE.generateExercises(params.level)
+          : `Du erstellst Grammatikübungen für Deutschlernende (Muttersprache Russisch), Niveau ${params.level}. Alle deutschen Sätze müssen 100% korrekt und natürlich sein. Prüfe jede Lösung doppelt: setze die Lösung in den Satz ein und lies ihn ganz — kein Wort darf doppelt stehen, die Lücke enthält nur, was im Satz fehlt. Bei "choice" darf genau EINE Option korrekt sein. Bei mehreren korrekten Lösungen (gap/transform) alle angeben. Mische die Formate. Antworte NUR mit JSON: {"exercises":[...]}.
 ${EXERCISE_FORMAT}`,
       },
       {
         role: 'user',
-        content: `Thema: ${params.topic}\n${params.focusRu ? `Schwerpunkt: ${params.focusRu}\n` : ''}${params.vocab?.length ? `Verwende nach Möglichkeit diese Wörter: ${params.vocab.join(', ')}\n` : ''}Anzahl: ${params.count} neue Übungen (andere Sätze als im Lehrbuch).`,
+        content: isHebrew()
+          ? HE.generateExercisesUser(params)
+          : `Thema: ${params.topic}\n${params.focusRu ? `Schwerpunkt: ${params.focusRu}\n` : ''}${params.vocab?.length ? `Verwende nach Möglichkeit diese Wörter: ${params.vocab.join(', ')}\n` : ''}Anzahl: ${params.count} neue Übungen (andere Sätze als im Lehrbuch).`,
       },
     ],
     0.8,
@@ -490,7 +517,9 @@ async function generateMistakeDrillRaw(mistakes: { original: string; correction:
     [
       {
         role: 'system',
-        content: `Du bist Deutschlehrer. Der Lernende (Russisch, Niveau ${level}) macht wiederholt die unten aufgeführten Fehler. Erstelle 14 gezielte Übungen, die genau diese Fehlermuster trainieren (nicht dieselben Sätze kopieren). Alle Sätze 100% korrekt.
+        content: isHebrew()
+          ? HE.mistakeDrill(level)
+          : `Du bist Deutschlehrer. Der Lernende (Russisch, Niveau ${level}) macht wiederholt die unten aufgeführten Fehler. Erstelle 14 gezielte Übungen, die genau diese Fehlermuster trainieren (nicht dieselben Sätze kopieren). Alle Sätze 100% korrekt.
 Korrekturaufgaben ("transform" mit "Исправьте …"): der Ausgangssatz enthält GENAU den trainierten Fehler, die Lösung ändert nur die fehlerhafte Form — niemals ein Wort durch ein anderes Wort mit anderer Bedeutung ersetzen. Antworte NUR mit JSON: {"exercises":[...]}.
 ${EXERCISE_FORMAT}`,
       },
@@ -517,11 +546,13 @@ export async function generateListening(unit: Unit): Promise<GeneratedListening>
     [
       {
         role: 'system',
-        content: `Du schreibst Hörtexte für Deutschlernende auf Niveau ${unit.level}. Schreibe einen neuen, natürlichen Hörtext (${len} Wörter) zum Thema „${unit.title}“, der den Grammatikschwerpunkt „${unit.grammar.topic}“ und Wörter aus dieser Liste verwendet: ${unit.vocab
+        content: isHebrew()
+          ? HE.listening(unit, len)
+          : `Du schreibst Hörtexte für Deutschlernende auf Niveau ${unit.level}. Schreibe einen neuen, natürlichen Hörtext (${len} Wörter) zum Thema „${unit.title}“, der den Grammatikschwerpunkt „${unit.grammar.topic}“ und Wörter aus dieser Liste verwendet: ${unit.vocab
           .map((v) => v.de)
           .join(', ')}. Bei einem Dialog beginnt JEDE Zeile mit "A: " oder "B: ". Dazu 5 Multiple-Choice-Fragen auf Deutsch (je 3-4 Optionen). Antworte NUR mit JSON: {"title":"...","kind":"dialog" oder "monolog","text":"...","questions":[{"question":"...","options":["..."],"answer":Index}]}`,
       },
-      { role: 'user', content: 'Bitte einen neuen Hörtext erstellen.' },
+      { role: 'user', content: isHebrew() ? 'Please write a new listening text.' : 'Bitte einen neuen Hörtext erstellen.' },
     ],
     0.9,
   );
@@ -542,8 +573,9 @@ export async function assessSample(text: string): Promise<{ cefr: string; commen
     [
       {
         role: 'system',
-        content:
-          'Du bist zertifizierter Prüfer (GER). Schätze das Sprachniveau (A2, B1, B1+, B2, B2+, C1, C1+) des folgenden kurzen deutschen Textes eines russischsprachigen Lernenden. Antworte NUR mit JSON: {"cefr":"...","commentRu":"3-4 Sätze auf Russisch: Stärken, typische Fehler, Begründung"}',
+        content: isHebrew()
+          ? HE.assessSample()
+          : 'Du bist zertifizierter Prüfer (GER). Schätze das Sprachniveau (A2, B1, B1+, B2, B2+, C1, C1+) des folgenden kurzen deutschen Textes eines russischsprachigen Lernenden. Antworte NUR mit JSON: {"cefr":"...","commentRu":"3-4 Sätze auf Russisch: Stärken, typische Fehler, Begründung"}',
       },
       { role: 'user', content: text },
     ],
@@ -574,7 +606,9 @@ export async function evaluateSpeaking(params: {
     [
       {
         role: 'system',
-        content: `Du bist zertifizierter Prüfer für das Goethe-Zertifikat ${params.level} (Modul Sprechen). Bewerte die Leistung des Kandidaten (Muttersprache Russisch) streng nach den offiziellen Kriterien dieses Niveaus: Erfüllung der Aufgabe, Kohärenz/Interaktion, Flüssigkeit, Wortschatz, Strukturen. Die Aussprache kann aus einem Transkript nicht beurteilt werden — ignoriere sie. Das Transkript stammt aus einer Spracherkennung (fehlende Satzzeichen ignorieren). Zu kurze oder themenfremde Beiträge erhalten wenige Punkte. Antworte NUR mit JSON:
+        content: isHebrew()
+          ? HE.evaluateSpeaking(params.level)
+          : `Du bist zertifizierter Prüfer für das Goethe-Zertifikat ${params.level} (Modul Sprechen). Bewerte die Leistung des Kandidaten (Muttersprache Russisch) streng nach den offiziellen Kriterien dieses Niveaus: Erfüllung der Aufgabe, Kohärenz/Interaktion, Flüssigkeit, Wortschatz, Strukturen. Die Aussprache kann aus einem Transkript nicht beurteilt werden — ignoriere sie. Das Transkript stammt aus einer Spracherkennung (fehlende Satzzeichen ignorieren). Zu kurze oder themenfremde Beiträge erhalten wenige Punkte. Antworte NUR mit JSON:
 {"score":0-100 (60 = gerade bestanden auf Niveau ${params.level}),"criteria":[{"name":"Aufgabenerfüllung","score":0-5},{"name":"Kohärenz","score":0-5},{"name":"Wortschatz","score":0-5},{"name":"Strukturen","score":0-5}],"feedbackRu":"3-5 Sätze auf Russisch: Was war gut, was fehlte für mehr Punkte","tipsRu":["konkrete Tipps auf Russisch"]}`,
       },
       {

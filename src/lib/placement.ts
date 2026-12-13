@@ -55,6 +55,10 @@ export function scorePlacement(items: PlacementItem[], answers: Record<string, n
     estimated = 'B1';
     // partial B1: start in the middle of B1 when the result is good enough
     recommended = (b1 >= 0.65 ? b1Unit(4) : b1Unit(0)) ?? firstUnitOfLevel('B1')!.id;
+  } else if (!firstUnitOfLevel('B2')) {
+    // course ends at B1 (Hebrew): the core of B1 is known, continue with its advanced units
+    estimated = 'B1';
+    recommended = b1Unit(10) ?? firstUnitOfLevel('B1')!.id;
   } else if (b2 < 0.65) {
     estimated = 'B1';
     recommended = firstUnitOfLevel('B2')!.id;

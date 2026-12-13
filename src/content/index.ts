@@ -1,14 +1,14 @@
 import type { Exercise, Level, MockExam, PlacementItem, RektionItem, Unit, UnitMore, VocabItem } from './types';
+import { langCode, stripNikud } from '../lib/lang';
 
-const unitModules = import.meta.glob<{ unit: Unit }>('./{a1,a2,b1,b2,c1}/u*.ts', { eager: true });
-const wordModules = import.meta.glob<{ words: VocabItem[] }>('./{a1,a2,b1,b2,c1}/words/u*.ts', { eager: true });
-const moreModules = import.meta.glob<{ more: UnitMore }>('./{a1,a2,b1,b2,c1}/more/u*.ts', { eager: true });
-// mock exams are large: loaded on demand
-const examModules = import.meta.glob<{ exam: MockExam }>('./exams/*.ts');
-const rektionModules = import.meta.glob<{ rektion: RektionItem[] }>('./rektion/*.ts', { eager: true });
-const placementModules = import.meta.glob<{ placementItems: PlacementItem[] }>('./placement.ts', { eager: true });
+// Each profile studies one language: German (./a1 … ./c1) or Hebrew (./he/a1 … ./he/b1). Only the course of this
+// page's profile is downloaded (top-level await of a separate chunk); module paths look the same in both ("./a1/u01.ts").
+const HE = langCode() === 'he';
+const { unitModules, wordModules, moreModules, examModules, rektionModules, placementModules } = HE
+  ? await import('./he/course')
+  : await import('./course-de');
 
-const LEVEL_ORDER: Level[] = ['A1', 'A2', 'B1', 'B2', 'C1'];
+const LEVEL_ORDER: Level[] = HE ? ['A1', 'A2', 'B1'] : ['A1', 'A2', 'B1', 'B2', 'C1'];
 
 export const allUnits: Unit[] = Object.values(unitModules)
   .map((m) => m.unit)
@@ -43,7 +43,7 @@ const idFromPath = (path: string) => {
   return m ? `${m[1]}-${m[2]}` : '';
 };
 
-export const lemmaKey = (v: VocabItem) => `${v.article ?? ''} ${v.de}`.toLowerCase().replace(/\s+/g, ' ').trim();
+export const lemmaKey = (v: VocabItem) => stripNikud(`${v.article ?? ''} ${v.de}`).toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
  * Word banks were written in parallel, so a word can appear in several of them.
@@ -54,7 +54,9 @@ export const lemmaKey = (v: VocabItem) => `${v.article ?? ''} ${v.de}`.toLowerCa
 const wordBanks = (() => {
   const raw = new Map<string, VocabItem[]>(Object.entries(wordModules).map(([p, m]) => [idFromPath(p), m.words ?? []]));
   const out = new Map<string, VocabItem[]>();
-  const groups = [allUnits.filter((u) => u.level === 'A1' || u.level === 'A2'), allUnits.filter((u) => u.level !== 'A1' && u.level !== 'A2')];
+  const groups = HE
+    ? [allUnits]
+    : [allUnits.filter((u) => u.level === 'A1' || u.level === 'A2'), allUnits.filter((u) => u.level !== 'A1' && u.level !== 'A2')];
   for (const group of groups) {
     const seen = new Set<string>(group.flatMap((u) => u.vocab.map(lemmaKey)));
     for (const u of group) {
@@ -95,7 +97,7 @@ export interface ExamInfo {
 export const exams: ExamInfo[] = Object.keys(examModules)
   .map((p) => {
     const [, lvl, n] = /\/(a1|a2|b1|b2|c1)-(\d+)\.ts$/.exec(p) ?? [];
-    return { id: `${lvl}-exam-${n}`, level: lvl.toUpperCase() as Level, title: `Übungstest ${lvl.toUpperCase()} – ${n}` };
+    return { id: `${lvl}-exam-${n}`, level: lvl.toUpperCase() as Level, title: HE ? `Пробный экзамен ${lvl.toUpperCase()} – ${n}` : `Übungstest ${lvl.toUpperCase()} – ${n}` };
   })
   .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
@@ -117,13 +119,13 @@ export interface RektionEntry extends RektionItem {
 }
 
 const slug = (x: string) =>
-  x
+  stripNikud(x)
     .toLowerCase()
     .replace(/ä/g, 'ae')
     .replace(/ö/g, 'oe')
     .replace(/ü/g, 'ue')
     .replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^a-z0-9\u05D0-\u05EA]+/g, '-')
     .replace(/^-|-$/g, '');
 
 /** All entries A2 → C1, duplicates across levels removed (first occurrence wins). */
@@ -133,10 +135,10 @@ export const rektionItems: RektionEntry[] = (() => {
   for (const level of LEVEL_ORDER) {
     const mod = Object.entries(rektionModules).find(([p]) => p.endsWith(`/${level.toLowerCase()}.ts`))?.[1];
     for (const r of mod?.rektion ?? []) {
-      const key = `${r.verb}|${r.prep ?? ''}|${r.case}`.toLowerCase();
+      const key = stripNikud(`${r.verb}|${r.prep ?? ''}|${r.case ?? ''}`).toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ ...r, level, id: `r:${slug(r.verb)}:${r.prep ?? r.case.toLowerCase()}` });
+      out.push({ ...r, level, id: `r:${slug(r.verb)}:${r.prep ? (HE ? slug(r.prep) || 'p' : r.prep) : (r.case ?? '').toLowerCase()}` });
     }
   }
   return out;

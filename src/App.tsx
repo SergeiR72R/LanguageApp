@@ -11,7 +11,8 @@ import { Login, SKIP_LOGIN_KEY } from './pages/Login';
 startAutoSync();
 import { dueCards, streak, useStore } from './lib/store';
 import { Today } from './pages/Today';
-import { ProfileMenu } from './components/ProfileMenu';
+import { NewProfileDialog, ProfileMenu } from './components/ProfileMenu';
+import { isHebrew, lang } from './lib/lang';
 import { Welcome } from './pages/Welcome';
 import { Placement } from './pages/Placement';
 import { Course } from './pages/Course';
@@ -70,11 +71,7 @@ function Nav() {
     <>
       {/* phone: compact top bar */}
       <header className="topbar">
-        <span className="flag" aria-hidden>
-          <i />
-          <i />
-          <i />
-        </span>
+        <Flag />
         <ProfileMenu compact />
         <span className="topbar-stats">
           <span title="Серия дней">🔥 {st}</span>
@@ -85,12 +82,8 @@ function Nav() {
       </header>
       <nav className="nav">
         <div className="brand">
-          <span className="flag" aria-hidden>
-            <i />
-            <i />
-            <i />
-          </span>
-          <span>Deutsch&nbsp;A1–C1</span>
+          <Flag />
+          <span>{lang().title.replace(' ', '\u00a0')}</span>
           {st > 0 && (
             <span className="streak" title="Дней подряд">
               🔥 {st}
@@ -199,6 +192,23 @@ function Home() {
   return started ? <Today /> : <Navigate to="/welcome" replace />;
 }
 
+/** German stripes, or the Israeli flag for a Hebrew profile */
+function Flag() {
+  if (isHebrew())
+    return (
+      <span className="flag-emoji" aria-hidden>
+        🇮🇱
+      </span>
+    );
+  return (
+    <span className="flag" aria-hidden>
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
 export function App() {
   return (
     <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -208,6 +218,7 @@ export function App() {
         <Nav />
         <CelebrationWatcher />
         <TtsNoticeBanner />
+        <NewProfileDialog />
         <main className="main">
           <ErrorBoundary>
           <FreshGuard>

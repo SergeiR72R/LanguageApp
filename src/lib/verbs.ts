@@ -8,7 +8,7 @@ export const verbCardId = (r: RektionEntry) => r.id;
 /** Not-yet-learned verbs up to the learner's current level, B1 first. */
 export function verbQueue(s: Pick<AppState, 'cards' | 'units' | 'startUnitId'>, limit = Infinity): RektionEntry[] {
   const cur = currentUnitId(s);
-  const lvl = (cur ? getUnit(cur)?.level : 'C1') ?? 'B1';
+  const lvl = (cur ? getUnit(cur)?.level : levels[levels.length - 1]) ?? 'B1';
   const maxIdx = levels.indexOf(lvl);
   const out: RektionEntry[] = [];
   for (const r of rektionItems) {

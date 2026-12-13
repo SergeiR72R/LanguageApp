@@ -1,5 +1,6 @@
 import { useStore } from '../store';
 import { AiError } from './llm';
+import { isHebrew, lang } from '../lang';
 
 export interface Transcript {
   text: string;
@@ -23,6 +24,7 @@ function extFor(type: string): string {
  * language=de — e.g. with a strong accent or a non-German prompt.
  */
 export function looksGerman(text: string): boolean {
+  if (isHebrew()) return looksHebrew(text);
   const letters = text.replace(/[^\p{L}]/gu, '');
   if (!letters) return true;
   if (/[\u0400-\u04FF]/.test(text)) return false; // Cyrillic
@@ -32,9 +34,17 @@ export function looksGerman(text: string): boolean {
   return !/^(thank you|thanks for watching|you|bye|merci|gracias)[.!]*$/i.test(text.trim());
 }
 
-/** Only German prompts: a Russian topic title in the prompt makes Whisper switch languages. */
+/** Hebrew transcript: mostly Hebrew letters (numbers and a few Latin loan words are fine). */
+export function looksHebrew(text: string): boolean {
+  const letters = text.replace(/[^\p{L}]/gu, '');
+  if (!letters) return true;
+  const heb = letters.replace(/[^\u05D0-\u05EA]/g, '').length;
+  return heb / letters.length >= 0.7;
+}
+
+/** Only course-language prompts: a Russian topic title in the prompt makes Whisper switch languages. */
 function germanPrompt(prompt?: string): string {
-  const base = 'Ein Gespräch auf Deutsch.';
+  const base = isHebrew() ? 'שיחה בעברית.' : 'Ein Gespräch auf Deutsch.';
   return prompt && looksGerman(prompt) ? `${base} ${prompt}`.slice(0, 600) : base;
 }
 
@@ -45,7 +55,7 @@ export async function transcribeWhisper(audio: Blob, prompt?: string): Promise<T
   // not German: once more with the larger model, which keeps to the requested language better
   const second = await whisperOnce(audio, prompt, 'whisper-large-v3').catch(() => first);
   if (looksGerman(second.text)) return second;
-  throw Object.assign(new AiError('Речь распознана не как немецкая. Скажите ещё раз, чуть медленнее и ближе к микрофону.'), { notGerman: true });
+  throw Object.assign(new AiError(`Речь распознана не ${isHebrew() ? 'как иврит' : 'как немецкая'}. Скажите ещё раз, чуть медленнее и ближе к микрофону.`), { notGerman: true });
 }
 
 async function whisperOnce(audio: Blob, prompt: string | undefined, model: string): Promise<Transcript> {
@@ -55,7 +65,7 @@ async function whisperOnce(audio: Blob, prompt: string | undefined, model: strin
   const form = new FormData();
   form.append('file', audio, `speech.${extFor(audio.type)}`);
   form.append('model', model);
-  form.append('language', 'de');
+  form.append('language', lang().whisper);
   form.append('response_format', 'verbose_json');
   form.append('temperature', '0');
   form.append('prompt', germanPrompt(prompt));
@@ -113,7 +123,7 @@ export function startBrowserRecognition(onInterim?: (t: string) => void): Browse
   const Ctor = getRecognitionCtor();
   if (!Ctor) throw new AiError('Браузер не поддерживает распознавание речи. Используйте Chrome/Edge или подключите Groq Whisper.');
   const rec = new Ctor();
-  rec.lang = 'de-DE';
+  rec.lang = lang().locale;
   rec.interimResults = true;
   rec.continuous = true;
   rec.maxAlternatives = 1;

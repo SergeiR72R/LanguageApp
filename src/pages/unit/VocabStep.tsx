@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { Unit, VocabItem } from '../../content/types';
 import { useStore } from '../../lib/store';
-import { articleChoice, pluralForm, vocabChoice, withArticle } from '../../lib/vocab';
+import { articleChoice, genderLabel, pluralForm, vocabChoice, withArticle } from '../../lib/vocab';
+import { isHebrew } from '../../lib/lang';
 import { ExerciseSession } from '../../components/ExerciseSession';
 import { SpeakButton } from '../../components/Speak';
 import { Card, articleClass } from '../../components/ui';
@@ -24,16 +25,20 @@ export function WordCard({ v, big, imgLarge }: { v: VocabItem; big?: boolean; im
     <div className={`word-card ${big ? 'big' : ''} ${img ? 'has-img' : ''} ${imgLarge ? 'img-large' : ''}`}>
       {img && <img className="word-img" src={img} alt="" loading="lazy" />}
       <div className="word-main">
-        <span className={`word-de ${articleClass(v.article)}`}>
+        <span className={`word-de ${articleClass(v.article ?? (v.gender === 'm' ? 'der' : v.gender === 'f' ? 'die' : undefined))}`}>
           {v.article && <span className="article">{v.article} </span>}
           {v.de}
         </span>
         <SpeakButton text={withArticle(v)} />
-        <span className="pos">{POS_RU[v.pos]}</span>
+        <span className="pos">
+          {POS_RU[v.pos]}
+          {v.gender && ` ${genderLabel(v)}`}
+        </span>
       </div>
-      {(v.plural || v.forms) && (
+      {(v.plural || v.forms || v.root) && (
         <div className="word-forms">
-          {v.plural && <span>мн. ч.: {pluralForm(v)}</span>} {v.forms && <span>{v.forms}</span>}
+          {v.plural && <span>мн. ч.: {pluralForm(v)}</span>} {v.forms && <span>{v.forms}</span>}{' '}
+          {v.root && <span className="root">корень: {v.root}</span>}
         </div>
       )}
       {v.pronRu && <div className="pron" title="Примерное произношение; ЗАГЛАВНЫМИ — ударный слог">[{v.pronRu}]</div>}
@@ -57,7 +62,7 @@ export function VocabStep({ unit, onNext }: { unit: Unit; onNext: () => void }) 
   const addCards = useStore((s) => s.addCards);
   const logActivity = useStore((s) => s.logActivity);
   const batches = [unit.vocab.slice(0, 10), unit.vocab.slice(10)];
-  const nouns = unit.vocab.map((v, i) => ({ v, i })).filter((x) => x.v.article);
+  const nouns = unit.vocab.map((v, i) => ({ v, i })).filter((x) => x.v.article || x.v.gender);
 
   const quiz = useMemo(
     () => (phase.kind === 'quiz' ? batches[phase.batch].map((_, k) => vocabChoice(unit, phase.batch * 10 + k, k + phase.batch * 31)) : []),
@@ -139,7 +144,11 @@ export function VocabStep({ unit, onNext }: { unit: Unit; onNext: () => void }) 
             </button>
           )}
         </div>
-        <p className="tiny muted">Совет: произносите каждое слово и пример вслух. Цвет артикля: der — синий, die — красный, das — зелёный.</p>
+        <p className="tiny muted">
+          {isHebrew()
+            ? 'Совет: произносите каждое слово и пример вслух. Цвет слова: мужской род — синий, женский — красный.'
+            : 'Совет: произносите каждое слово и пример вслух. Цвет артикля: der — синий, die — красный, das — зелёный.'}
+        </p>
       </Card>
     );
   }
@@ -179,12 +188,14 @@ export function VocabStep({ unit, onNext }: { unit: Unit; onNext: () => void }) 
   return (
     <Card>
       <ExerciseSession
-        title="Артикли: der, die или das?"
+        title={isHebrew() ? 'Род существительных: мужской или женский?' : 'Артикли: der, die или das?'}
         exercises={artQuiz}
         onFinish={() => {}}
         renderSummary={(r) => (
           <>
-            <h3>Артикли: {Math.round(r.score * 100)}%</h3>
+            <h3>
+              {isHebrew() ? 'Род' : 'Артикли'}: {Math.round(r.score * 100)}%
+            </h3>
             <button
               className="btn primary"
               onClick={() => {
