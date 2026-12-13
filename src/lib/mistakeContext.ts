@@ -23,9 +23,9 @@ export function sentenceAround(text: string, fragment: string): InContext | null
   if (stop < text.length && /[.!?]/.test(text[stop])) stop++;
   const clip = (s: string, n: number, fromEnd: boolean) => (s.length <= n ? s : fromEnd ? `…${s.slice(-n)}` : `${s.slice(0, n)}…`);
   return {
-    before: clip(text.slice(start, i).replace(/^\s+/, ''), 120, true),
+    before: clip(text.slice(start, i).replace(/^\s+/, ''), 350, true),
     fragment: text.slice(i, end),
-    after: clip(text.slice(end, stop).replace(/\s+$/, ''), 120, false),
+    after: clip(text.slice(end, stop).replace(/\s+$/, ''), 350, false),
   };
 }
 
