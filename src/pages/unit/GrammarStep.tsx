@@ -16,7 +16,7 @@ export function GrammarLesson({ unit }: { unit: Unit }) {
   return (
     <>
       <h2>
-        🧩 {g.topic} <span className="muted small">— {g.topicRu}</span>
+        🧩 {g.topic} <span className="muted small topic-ru">— {g.topicRu}</span>
       </h2>
       <Markdown text={g.explanationRu} />
       {g.table && <Table rows={g.table} />}

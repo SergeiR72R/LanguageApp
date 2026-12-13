@@ -1,8 +1,27 @@
 import { Fragment, type ReactNode } from 'react';
 
+const HEB = /[\u05D0-\u05EA]/g;
+const LATIN = /[A-Za-z]/g;
+/**
+ * A line's direction follows its first letter. Explanations are Russian with Hebrew inserts: a line with any
+ * Cyrillic is a Russian sentence and must run left-to-right even when it starts with a Hebrew word
+ * ("ט и ת — оба «т»"). A Hebrew line that starts with a Latin letter ("A: …") is turned right-to-left.
+ * The fix is an invisible direction mark at the start.
+ */
+export function bidiFix(line: string): string {
+  const heb = (line.match(HEB) ?? []).length;
+  if (!heb) return line;
+  const first = /[A-Za-z\u0400-\u04FF\u05D0-\u05EA]/.exec(line)?.[0];
+  if (!first) return line;
+  const firstHeb = /[\u05D0-\u05EA]/.test(first);
+  if (/[\u0400-\u04FF]/.test(line)) return firstHeb ? `\u200E${line}` : line;
+  if (!firstHeb && heb > (line.match(LATIN) ?? []).length) return `\u200F${line}`;
+  return line;
+}
+
 /** Tiny markdown subset: paragraphs, "- " lists, **bold**, *italic*, `code`. */
 function inline(text: string): ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
+  const parts = bidiFix(text).split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
   return parts.map((p, i) => {
     if (p.startsWith('**') && p.endsWith('**')) return <strong key={i}>{p.slice(2, -2)}</strong>;
     if (p.startsWith('*') && p.endsWith('*') && p.length > 2) return <em key={i}>{p.slice(1, -1)}</em>;

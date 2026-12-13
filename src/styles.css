@@ -708,6 +708,9 @@ details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 .lang-he { --font: 'Inter', 'Noto Sans Hebrew', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
 /* every paragraph takes its direction from its first letter: Hebrew lines run right-to-left, Russian ones left-to-right */
 .lang-he body * { unicode-bidi: plaintext; }
+/* bold/italic inside a sentence must not be isolated: the paragraph's direction comes from its first letter,
+   and an isolated "**Слово**" would hide the Russian start of a sentence. */
+.lang-he body :is(strong, em, b, i, code) { unicode-bidi: normal; }
 .lang-he input, .lang-he textarea { unicode-bidi: plaintext; text-align: start; }
 .lang-he .ex-prompt, .lang-he .word-de, .lang-he .flash-front, .lang-he .listen-text, .lang-he .reading-body { line-height: 1.8; }
 .cursive { font-family: 'Gveret Levin', 'Noto Sans Hebrew', cursive; font-weight: 400; }
@@ -731,3 +734,5 @@ details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 .modal { width: 100%; max-width: 440px; max-height: 90vh; overflow: auto; background: var(--surface); border-radius: 16px; padding: 18px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; gap: 10px; }
 .modal h2 { margin: 0; }
 .flag-emoji { font-size: 1.1rem; line-height: 1; }
+/* Hebrew topic in the heading, its Russian name on its own line (mixed directions on one line read badly) */
+.lang-he .topic-ru { display: block; margin-top: 4px; }
