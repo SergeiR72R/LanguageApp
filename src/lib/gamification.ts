@@ -1,4 +1,5 @@
 import { allUnits } from '../content';
+import { langCode } from './lang';
 import { addDays, today } from './date';
 import { isMature } from './srs';
 import type { AppState, DayActivity } from './store';
@@ -64,7 +65,13 @@ export function levelInfo(xp: number): { level: number; into: number; span: numb
     [20, 'Profi', '🏅'],
     [30, 'Meister', '👑'],
   ];
-  const [, rank, icon] = [...ranks].reverse().find(([from]) => L >= from)!;
+  const he = langCode() === 'he';
+  const HE_RANKS: Record<string, string> = {
+    'Anfänger': 'מַתְחִיל', 'Lernender': 'תַּלְמִיד', 'Entdecker': 'חוֹקֵר', 'Sprachfreund': 'חֲבֵר הַשָּׂפָה',
+    'Kenner': 'מֵבִין', 'Profi': 'מִקְצוֹעָן', 'Meister': 'אָמָן',
+  };
+  const [, rankDe, icon] = [...ranks].reverse().find(([from]) => L >= from)!;
+  const rank = he ? HE_RANKS[rankDe] ?? rankDe : rankDe;
   return { level: L, into: xp - need(L), span: need(L + 1) - need(L), rank, icon };
 }
 
@@ -108,7 +115,7 @@ const levelDone = (s: Stats, lvl: string) => {
 };
 const sumAct = (s: Stats, k: keyof DayActivity) => Object.values(s.activity).reduce((a, d) => a + (d[k] ?? 0), 0);
 
-export const ACHIEVEMENTS: Achievement[] = [
+const BASE_ACHIEVEMENTS: Achievement[] = [
   { id: 'first-step', icon: '👣', title: 'Erster Schritt', desc: 'Пройти первый шаг юнита', check: (s) => sumAct(s, 'stepsDone') >= 1 },
   { id: 'unit-1', icon: '🏁', title: 'Geschafft!', desc: 'Пройти первый юнит', check: (s) => unitsDone(s) >= 1 },
   { id: 'unit-5', icon: '🚀', title: 'In Fahrt', desc: 'Пройти 5 юнитов', check: (s) => unitsDone(s) >= 5 },
@@ -143,6 +150,32 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'goal-day', icon: '🎯', title: 'Tagesziel', desc: 'Выполнить дневную цель по XP', check: (s) => Object.values(s.activity).some((a) => xpOfDay(a) >= dailyGoalXp(s)) },
   { id: 'big-day', icon: '⚡', title: 'Power-Tag', desc: 'Набрать 300 XP за день', check: (s) => Object.values(s.activity).some((a) => xpOfDay(a) >= 300) },
 ];
+
+/** Hebrew-profile titles (the German ones stay for German learners). */
+const HE_TITLES: Record<string, string> = {
+  'first-step': 'צַעַד רִאשׁוֹן', 'unit-1': 'הִצְלַחְתִּי!', 'unit-5': 'בַּדֶּרֶךְ', 'unit-15': 'חֲצִי דֶּרֶךְ',
+  abc: 'אָלֶף־בֵּית', a1: 'A1 – סִיַּמְתִּי', a2: 'A2 – סִיַּמְתִּי', b1: 'B1 – סִיַּמְתִּי',
+  'streak-3': 'שְׁלוֹשָׁה בִּרְצִיפוּת', 'streak-7': 'שָׁבוּעַ שָׁלֵם', 'streak-30': 'מָרָתוֹן שֶׁל חֹדֶשׁ', 'streak-100': 'בִּלְתִּי נִתָּן לַעֲצִירָה',
+  'words-100': 'אוֹסֵף מִלִּים', 'words-500': 'מִקְצוֹעַן מִלִּים', 'words-1500': 'מִלּוֹן מְהַלֵּךְ',
+  'verbs-50': 'מֻמְחֶה לְמִלּוֹת יַחַס', 'verbs-200': 'אַלּוּף הַפְּעָלִים', 'mature-100': 'זָכוּר הֵיטֵב',
+  'answers-1000': 'אֶלֶף תְּשׁוּבוֹת', 'talk-50': 'פַּטְפְּטָן', 'write-1000': 'עֵט נוֹבֵעַ', 'writing-90': 'כִּמְעַט בְּלִי טָעֻיּוֹת',
+  'mistakes-20': 'לוֹמְדִים מִטָּעֻיּוֹת', 'exam-pass': 'מוּכָן לַמִּבְחָן', 'exam-all': 'הַתְּעוּדָה קְרוֹבָה',
+  'goal-day': 'יַעַד יוֹמִי', 'big-day': 'יוֹם שֶׁל כּוֹחַ',
+};
+
+export const ACHIEVEMENTS: Achievement[] =
+  langCode() === 'he'
+    ? BASE_ACHIEVEMENTS.filter((a) => a.id !== 'b2' && a.id !== 'c1').map((a) => ({
+        ...a,
+        title: HE_TITLES[a.id] ?? a.title,
+        ...(a.id === 'abc'
+          ? {
+              desc: 'Освоить алеф-бет: печатные и прописные буквы, огласовки (юниты A1 1–4)',
+              check: (s: Stats) => ['a1-01', 'a1-02', 'a1-03', 'a1-04'].every((id) => s.units[id]?.completed),
+            }
+          : {}),
+      }))
+    : BASE_ACHIEVEMENTS;
 
 export function unlockedAchievements(s: Stats): Achievement[] {
   return ACHIEVEMENTS.filter((a) => {
