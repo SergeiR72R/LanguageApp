@@ -95,10 +95,7 @@ const audioCache = new Map<string, string>();
 
 export const GEMINI_TTS_FALLBACKS = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-pro-preview-tts'];
 
-function pcmToWavUrl(base64: string, sampleRate = 24000): string {
-  const bin = atob(base64);
-  const pcm = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
+function pcmToWavUrl(pcm: Uint8Array, sampleRate = 24000): string {
   const header = new ArrayBuffer(44);
   const v = new DataView(header);
   const w = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -118,13 +115,68 @@ function pcmToWavUrl(base64: string, sampleRate = 24000): string {
   return URL.createObjectURL(new Blob([header, pcm], { type: 'audio/wav' }));
 }
 
-async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
+interface Pcm {
+  pcm: Uint8Array;
+  rate: number;
+}
+
+/**
+ * Gemini TTS sometimes goes off script on long texts: it reads half, then starts over (or stops early).
+ * Compare the audio length with what the text needs: German ≈ 14 characters per second, Hebrew ≈ 12,
+ * plus a short pause per dialog line. `maxRatio` = how much longer than expected is still believable.
+ */
+export function plausibleDuration(seconds: number, text: string, dialog: boolean, maxRatio: number): boolean {
+  const lines = text.split('\n').filter((l) => l.trim());
+  const spoken = text
+    .replace(/^[ABCD]:\s*/gm, '')
+    .replace(/[\u0591-\u05BD\u05BF-\u05C7]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const expected = spoken.length / (isHebrew() ? 12 : 14) + (dialog ? lines.length * 0.5 : 0);
+  return seconds <= expected * maxRatio + 3 && seconds >= expected * 0.45;
+}
+
+/** Pieces of about `max` characters — whole dialog lines, or whole sentences of a monologue. */
+export function splitForTts(text: string, dialog: boolean, max = 500): string[] {
+  const units = dialog
+    ? text.split('\n').map((l) => l.trim()).filter(Boolean)
+    : (text.match(/[^.!?…]+[.!?…]*["»“)]*\s*/g) ?? [text]).map((x) => x.trim()).filter(Boolean);
+  const out: string[] = [];
+  let cur = '';
+  for (const u of units) {
+    if (cur && cur.length + u.length + 1 > max) {
+      out.push(cur);
+      cur = '';
+    }
+    cur = cur ? `${cur}${dialog ? '\n' : ' '}${u}` : u;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+const seconds = (r: Pcm) => r.pcm.length / 2 / r.rate;
+
+function joinPcm(parts: Pcm[], gap = 0.4): Pcm {
+  const rate = parts[0].rate;
+  const silence = new Uint8Array(Math.round(gap * rate) * 2);
+  const total = parts.reduce((n, p) => n + p.pcm.length, 0) + silence.length * (parts.length - 1);
+  const pcm = new Uint8Array(total);
+  let o = 0;
+  parts.forEach((p, i) => {
+    if (i) {
+      pcm.set(silence, o);
+      o += silence.length;
+    }
+    pcm.set(p.pcm, o);
+    o += p.pcm.length;
+  });
+  return { pcm, rate };
+}
+
+async function geminiPcm(text: string, dialog: boolean): Promise<Pcm> {
   const s = useStore.getState().settings;
   const key = s.keys.gemini;
   if (!key) throw new AiError('Для Gemini TTS нужен ключ Google AI Studio (Настройки).');
-  const cacheKey = `${s.geminiTtsModel}|${s.geminiVoice}|${s.geminiVoiceB}|${dialog}|${text}`;
-  const cached = audioCache.get(cacheKey);
-  if (cached) return cached;
   const voice = (name: string) => ({ prebuiltVoiceConfig: { voiceName: name } });
   const speechConfig = dialog
     ? {
@@ -138,11 +190,11 @@ async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
     : { voiceConfig: voice(s.geminiVoice) };
   const prompt = isHebrew()
     ? dialog
-      ? `Read this Hebrew dialogue aloud naturally and clearly, in modern Israeli pronunciation, at a normal pace:\n${text}`
-      : `Read the following Hebrew text aloud naturally and clearly, in modern Israeli pronunciation:\n${text}`
+      ? `Read this Hebrew dialogue aloud naturally and clearly, in modern Israeli pronunciation, at a normal pace. Read every line exactly once, from the first to the last, without repeating anything:\n${text}`
+      : `Read the following Hebrew text aloud naturally and clearly, in modern Israeli pronunciation. Read it exactly once, from beginning to end, without repeating anything:\n${text}`
     : dialog
-      ? `Lies diesen deutschen Dialog natürlich und deutlich vor, in normalem Sprechtempo:\n${text}`
-      : `Lies den folgenden deutschen Text natürlich und deutlich vor:\n${text}`;
+      ? `Lies diesen deutschen Dialog natürlich und deutlich vor, in normalem Sprechtempo. Lies jede Zeile genau einmal, von der ersten bis zur letzten, ohne etwas zu wiederholen:\n${text}`
+      : `Lies den folgenden deutschen Text natürlich und deutlich vor, genau einmal von Anfang bis Ende, ohne etwas zu wiederholen:\n${text}`;
   // Model names change over time: try the configured one first, then known alternatives.
   const candidates = [...new Set([s.geminiTtsModel, ...GEMINI_TTS_FALLBACKS])].filter(Boolean);
   let res: Response | undefined;
@@ -177,7 +229,42 @@ async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
   if (!part) throw new AiError('Gemini TTS не вернул аудио.');
   const mime: string = part.inlineData.mimeType ?? '';
   const rate = Number(/rate=(\d+)/.exec(mime)?.[1] ?? 24000);
-  const url = pcmToWavUrl(part.inlineData.data, rate);
+  const bin = atob(part.inlineData.data);
+  const pcm = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
+  return { pcm, rate };
+}
+
+const GARBLED = 'Gemini прочитал текст с повтором или не до конца — использую другой голос.';
+
+/** One piece read by Gemini and checked; a garbled piece is re-read in smaller pieces, then once more as is. */
+async function geminiChecked(text: string, dialog: boolean, depth = 0): Promise<Pcm> {
+  const r = await geminiPcm(text, dialog);
+  if (plausibleDuration(seconds(r), text, dialog, 1.45)) return r;
+  const pieces = depth < 2 ? splitForTts(text, dialog, Math.max(200, Math.floor(text.length / 2.5))) : [text];
+  if (pieces.length > 1) {
+    const parts: Pcm[] = [];
+    for (const p of pieces) parts.push(await geminiChecked(p, dialog, depth + 1));
+    if (parts.some((x) => x.rate !== parts[0].rate)) throw new AiError(GARBLED);
+    return joinPcm(parts);
+  }
+  const again = await geminiPcm(text, dialog);
+  if (plausibleDuration(seconds(again), text, dialog, 1.8)) return again;
+  throw new AiError(GARBLED);
+}
+
+async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
+  const s = useStore.getState().settings;
+  const cacheKey = `${s.geminiTtsModel}|${s.geminiVoice}|${s.geminiVoiceB}|${dialog}|${text}`;
+  const cached = audioCache.get(cacheKey);
+  if (cached) return cached;
+  // long texts are read in pieces of ~800 characters: on long inputs Gemini tends to lose its place
+  const pieces = text.length > 900 ? splitForTts(text, dialog, 800) : [text];
+  const parts: Pcm[] = [];
+  for (const p of pieces) parts.push(await geminiChecked(p, dialog));
+  if (parts.some((x) => x.rate !== parts[0].rate)) throw new AiError(GARBLED);
+  const out = parts.length > 1 ? joinPcm(parts) : parts[0];
+  const url = pcmToWavUrl(out.pcm, out.rate);
   audioCache.set(cacheKey, url);
   return url;
 }
