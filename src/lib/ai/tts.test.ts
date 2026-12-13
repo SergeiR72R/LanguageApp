@@ -1,32 +1,29 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { plausibleDuration, splitForTts } from './tts';
+import { unit as b1u04 } from '../../content/b1/u04';
 
-vi.hoisted(() => {
-  const mem = new Map<string, string>();
-  (globalThis as unknown as { localStorage: Storage }).localStorage = {
-    getItem: (k: string) => mem.get(k) ?? null,
-    setItem: (k: string, v: string) => void mem.set(k, v),
-    removeItem: (k: string) => void mem.delete(k),
-    clear: () => mem.clear(),
-    key: () => null,
-    length: 0,
-  };
-});
+const dialog = b1u04.listening.text;
 
-import { useStore } from '../store';
-import { voiceFor } from './tts';
+describe('Gemini TTS sanity check', () => {
+  it('splits a dialog into whole lines of limited size, keeping every line once', () => {
+    const parts = splitForTts(dialog, true);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const p of parts) expect(p.length).toBeLessThanOrEqual(500 + 200);
+    expect(parts.join('\n')).toBe(dialog.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+  });
 
-const long = 'Das ist ein langer Hörtext. '.repeat(10);
-const discussion = 'A: Hallo.\nB: Guten Tag.\nC: Ich finde das gut.\nD: Ich nicht.';
+  it('splits a monologue by sentences without losing text', () => {
+    const text = 'Erster Satz. Zweiter Satz! Dritter Satz? '.repeat(20).trim();
+    const parts = splitForTts(text, false, 120);
+    expect(parts.join(' ').replace(/\s+/g, ' ')).toBe(text.replace(/\s+/g, ' '));
+  });
 
-it('Gemini reads long texts and two-person dialogs; discussions and short phrases go to Azure, else the browser', () => {
-  const s = useStore.getState().settings;
-  useStore.setState({ settings: { ...s, ttsProvider: 'gemini', geminiLongOnly: true, keys: { ...s.keys, gemini: 'g', azure: '' } } });
-  expect(voiceFor(long)).toBe('gemini');
-  expect(voiceFor('A: Hallo.\nB: Hi.', true)).toBe('gemini');
-  expect(voiceFor(discussion, true)).toBe('browser');
-  expect(voiceFor('Guten Morgen!')).toBe('browser');
-  useStore.setState({ settings: { ...useStore.getState().settings, keys: { ...s.keys, gemini: 'g', azure: 'a' } } });
-  expect(voiceFor(discussion, true)).toBe('azure');
-  expect(voiceFor('Guten Morgen!')).toBe('azure');
-  expect(voiceFor(long)).toBe('gemini');
+  it('accepts a normal reading, rejects one that restarts halfway or stops early', () => {
+    const chars = dialog.replace(/^[AB]:\s*/gm, '').length;
+    const normal = chars / 13; // a plausible German speaking rate
+    expect(plausibleDuration(normal, dialog, true, 1.45)).toBe(true);
+    expect(plausibleDuration(normal * 1.1, dialog, true, 1.45)).toBe(true);
+    expect(plausibleDuration(normal * 1.8, dialog, true, 1.45)).toBe(false); // half read, then started over
+    expect(plausibleDuration(normal * 0.4, dialog, true, 1.45)).toBe(false); // cut off
+  });
 });
