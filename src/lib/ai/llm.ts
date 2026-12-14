@@ -10,6 +10,8 @@ export class AiError extends Error {}
 
 /** Other free Groq models with their own separate quota – used when the chosen one hits its daily limit. */
 const GROQ_FALLBACKS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+/** Each Gemini model has its own free daily quota: when one is used up (or retired), the next one answers. */
+const GEMINI_FALLBACKS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -59,7 +61,12 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
     headers['X-Title'] = 'Deutsch Trainer';
   }
 
-  const models = s.llmProvider === 'groq' ? [model, ...GROQ_FALLBACKS.filter((m) => m !== model)] : [model];
+  const models =
+    s.llmProvider === 'groq'
+      ? [model, ...GROQ_FALLBACKS.filter((m) => m !== model)]
+      : s.llmProvider === 'gemini'
+        ? [model, ...GEMINI_FALLBACKS.filter((m) => m !== model)]
+        : [model];
   let waited = false;
   let lowered = false;
   let curEffort = effort;

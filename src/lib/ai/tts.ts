@@ -474,6 +474,21 @@ function engineFor(text: string, dialog: boolean, force = false): Engine {
   return 'browser';
 }
 
+/** Why this text gets another voice than the one chosen in the settings (empty when it's the chosen one). */
+export function voiceReason(text: string, dialog = false): string {
+  const s = useStore.getState().settings;
+  const engine = engineFor(text, dialog);
+  if (engine === s.ttsProvider) return s.ttsProvider === 'azure' && s.keys.gemini ? 'выбран в Настройках' : '';
+  if (s.ttsProvider === 'gemini') {
+    if (!s.keys.gemini) return 'нет ключа Gemini';
+    if (isHebrew()) return 'для иврита';
+    if (dialog && /^[CD]:/m.test(text)) return 'больше двух собеседников — у Gemini только два голоса';
+    return 'короткий текст — экономия лимита Gemini';
+  }
+  if (s.ttsProvider === 'azure') return 'нет ключа Azure';
+  return '';
+}
+
 /** The engine that will read a text — shown next to listening players. */
 export function voiceFor(text: string, dialog = false): Engine {
   return engineFor(text, dialog);

@@ -1,4 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  const mem = new Map<string, string>();
+  (globalThis as unknown as { localStorage: Storage }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+    clear: () => mem.clear(),
+    key: () => null,
+    length: 0,
+  };
+});
 import { plausibleDuration, splitForTts } from './tts';
 import { unit as b1u04 } from '../../content/b1/u04';
 
@@ -37,5 +49,22 @@ describe('Gemini TTS model order', () => {
   });
   it('keeps a current model the learner chose in first place', () => {
     expect(ttsCandidates('gemini-3.8-flash-lite-tts')[0]).toBe('gemini-3.8-flash-lite-tts');
+  });
+});
+
+import { voiceReason, voiceFor } from './tts';
+import { useStore } from '../store';
+describe('voice label reason', () => {
+  const set = (p: object) => useStore.getState().updateSettings(p as never);
+  it('explains why a three-person discussion is read by Azure', () => {
+    set({ ttsProvider: 'gemini', keys: { ...useStore.getState().settings.keys, gemini: 'g', azure: 'a' } });
+    const text = 'A: Hallo.\nB: Guten Tag.\nC: Ich bin auch da, und ich habe eine ganz andere Meinung zu diesem Thema.';
+    expect(voiceFor(text, true)).toBe('azure');
+    expect(voiceReason(text, true)).toMatch(/два голоса/);
+    expect(voiceReason('A: Hallo.\nB: Guten Tag, wie geht es dir heute?', true)).toBe('');
+  });
+  it('says when Azure was chosen in the settings', () => {
+    set({ ttsProvider: 'azure' });
+    expect(voiceReason('A: Hallo.\nB: Tag.', true)).toBe('выбран в Настройках');
   });
 });

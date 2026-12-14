@@ -24,10 +24,10 @@ export const PROVIDERS: ProviderInfo[] = [
     id: 'gemini',
     name: 'Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    defaultModel: 'gemini-2.5-flash',
-    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'],
+    defaultModel: 'gemini-3.8-flash',
+    suggestedModels: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'],
     keyUrl: 'https://aistudio.google.com/apikey',
-    noteRu: 'Бесплатный уровень в Google AI Studio. Тот же ключ можно использовать для озвучки Gemini TTS.',
+    noteRu: 'Бесплатный уровень в Google AI Studio. Тот же ключ можно использовать для озвучки Gemini TTS. У каждой модели свой дневной лимит: когда он исчерпан, приложение само переходит на следующую модель (gemini-3.8-flash → gemini-3.5-flash-lite → gemini-2.5-flash).',
   },
   {
     id: 'openrouter',

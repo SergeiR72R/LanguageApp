@@ -28,12 +28,15 @@ const prompt = () => (isHebrew() ? PROMPT_HE : PROMPT_DE);
 
 /**
  * Handwriting → text with a free vision model:
- * Gemini (gemini-2.5-flash, best for handwriting) if a Gemini key exists, otherwise Groq (qwen/qwen3.8-27b).
+ * Gemini (gemini-3.8-flash, then lighter models; best for handwriting) if a Gemini key exists, then Groq (qwen/qwen3.8-27b).
  */
 export async function transcribeHandwriting(dataUrl: string): Promise<{ text: string; engine: string }> {
   const s = useStore.getState().settings;
   const engines = [
-    s.keys.gemini && { name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: s.keys.gemini, model: 'gemini-2.5-flash' },
+    // each Gemini model has its own daily quota; a retired or exhausted one hands over to the next
+    ...['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'].map(
+      (model) => s.keys.gemini && { name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: s.keys.gemini, model },
+    ),
     s.keys.groq && { name: 'Groq (Qwen)', url: 'https://api.groq.com/openai/v1/chat/completions', key: s.keys.groq, model: 'qwen/qwen3.8-27b' },
   ].filter(Boolean) as { name: string; url: string; key: string; model: string }[];
   if (!engines.length) throw new AiError('Для распознавания рукописи нужен ключ Gemini или Groq (Настройки).');
