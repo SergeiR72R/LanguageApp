@@ -1,6 +1,15 @@
 import { useStore } from '../store';
 import { AiError } from './llm';
 import { isHebrew, lang } from '../lang';
+import { assignVoices, geminiVoicesFor, speakerGenders, type Gender, type Speaker } from './voices';
+
+/** What the content knows about a text: who speaks (descriptions like "Dr. Miriam Ost, Hausärztin") and the situation. */
+export interface SpeechHints {
+  speakers?: Partial<Record<Speaker, string>>;
+  situation?: string;
+}
+const hintsKey = (h?: SpeechHints) => (h?.speakers || h?.situation ? JSON.stringify(h) : '');
+const speakersIn = (text: string): Speaker[] => [...new Set((text.match(/^\s*([ABCD])(?=:)/gm) ?? []).map((x) => x.trim() as Speaker))];
 
 // ---------------- Browser speechSynthesis ----------------
 
@@ -194,28 +203,63 @@ function joinPcm(parts: Pcm[], gap = 0.4): Pcm {
   return { pcm, rate };
 }
 
-async function geminiPcm(text: string, dialog: boolean): Promise<Pcm> {
+/**
+ * The request text for Gemini TTS. Notes are in English under headings and the text to read stands alone under
+ * TRANSCRIPT — German notes next to a German text were sometimes read aloud as part of it.
+ */
+export function geminiTtsPrompt(text: string, dialog: boolean, genders: Partial<Record<Speaker | 'N', Gender>>, hints?: SpeechHints): string {
+  const language = isHebrew() ? 'modern Israeli Hebrew' : 'standard German';
+  const who = (g?: Gender) => (g === 'f' ? 'a woman' : g === 'm' ? 'a man' : '');
+  const people = dialog
+    ? speakersIn(text)
+        .map((sp) => {
+          const desc = [who(genders[sp]), hints?.speakers?.[sp]].filter(Boolean).join(', ');
+          return desc ? `- Speaker ${sp}: ${desc}` : '';
+        })
+        .filter(Boolean)
+    : genders.N
+      ? [`- The narrator is ${who(genders.N)}.`]
+      : [];
+  return [
+    `# AUDIO PROFILE`,
+    `A listening exercise for language learners, recorded in ${language}.`,
+    hints?.situation ? `\n## THE SCENE (background only, do not read aloud)\n${hints.situation}` : '',
+    people.length ? `\n## SPEAKERS\n${people.join('\n')}` : '',
+    `\n## DIRECTOR'S NOTES`,
+    `Natural, clear delivery at a normal pace. Speak only the transcript below, every line exactly once and in order.`,
+    `Never read these notes, the headings or the speaker labels aloud.`,
+    `\n## TRANSCRIPT`,
+    text,
+  ]
+    .filter((x) => x !== '')
+    .join('\n');
+}
+
+/** Gemini voices for this text: the chosen ones, swapped for a voice of the right gender where the speaker's is known. */
+function geminiVoices(text: string, dialog: boolean, hints?: SpeechHints) {
+  const s = useStore.getState().settings;
+  const genders = speakerGenders(text, dialog, hints?.speakers);
+  const voices = dialog ? geminiVoicesFor(['A', 'B'], genders, [s.geminiVoice, s.geminiVoiceB]) : geminiVoicesFor(['N'], genders, [s.geminiVoice, s.geminiVoiceB]);
+  return { genders, voices };
+}
+
+async function geminiPcm(text: string, dialog: boolean, hints?: SpeechHints): Promise<Pcm> {
   const s = useStore.getState().settings;
   const key = s.keys.gemini;
   if (!key) throw new AiError('Для Gemini TTS нужен ключ Google AI Studio (Настройки).');
+  const { genders, voices } = geminiVoices(text, dialog, hints);
   const voice = (name: string) => ({ prebuiltVoiceConfig: { voiceName: name } });
   const speechConfig = dialog
     ? {
         multiSpeakerVoiceConfig: {
           speakerVoiceConfigs: [
-            { speaker: 'A', voiceConfig: voice(s.geminiVoice) },
-            { speaker: 'B', voiceConfig: voice(s.geminiVoiceB) },
+            { speaker: 'A', voiceConfig: voice(voices.A) },
+            { speaker: 'B', voiceConfig: voice(voices.B) },
           ],
         },
       }
-    : { voiceConfig: voice(s.geminiVoice) };
-  const prompt = isHebrew()
-    ? dialog
-      ? `Read this Hebrew dialogue aloud naturally and clearly, in modern Israeli pronunciation, at a normal pace. Read every line exactly once, from the first to the last, without repeating anything:\n${text}`
-      : `Read the following Hebrew text aloud naturally and clearly, in modern Israeli pronunciation. Read it exactly once, from beginning to end, without repeating anything:\n${text}`
-    : dialog
-      ? `Lies diesen deutschen Dialog natürlich und deutlich vor, in normalem Sprechtempo. Lies jede Zeile genau einmal, von der ersten bis zur letzten, ohne etwas zu wiederholen:\n${text}`
-      : `Lies den folgenden deutschen Text natürlich und deutlich vor, genau einmal von Anfang bis Ende, ohne etwas zu wiederholen:\n${text}`;
+    : { voiceConfig: voice(voices.N) };
+  const prompt = geminiTtsPrompt(text, dialog, genders, hints);
   // Model names change and each model has its own quota: try the chosen one, then the alternatives.
   const tried = new Set<string>();
   let res: Response | undefined;
@@ -288,28 +332,28 @@ async function geminiPcm(text: string, dialog: boolean): Promise<Pcm> {
 const GARBLED = 'Gemini прочитал текст с повтором или не до конца — использую другой голос.';
 
 /** One piece read by Gemini and checked; a garbled piece is re-read in smaller pieces, then once more as is. */
-async function geminiChecked(text: string, dialog: boolean, depth = 0): Promise<Pcm> {
-  const r = await geminiPcm(text, dialog);
+async function geminiChecked(text: string, dialog: boolean, hints?: SpeechHints, depth = 0): Promise<Pcm> {
+  const r = await geminiPcm(text, dialog, hints);
   if (plausibleDuration(seconds(r), text, dialog, 1.6)) return r;
   const pieces = depth < 2 ? splitForTts(text, dialog, Math.max(200, Math.floor(text.length / 2.5))) : [text];
   if (pieces.length > 1) {
     const parts: Pcm[] = [];
-    for (const p of pieces) parts.push(await geminiChecked(p, dialog, depth + 1));
+    for (const p of pieces) parts.push(await geminiChecked(p, dialog, hints, depth + 1));
     if (parts.some((x) => x.rate !== parts[0].rate)) throw new AiError(GARBLED);
     return joinPcm(parts);
   }
-  const again = await geminiPcm(text, dialog);
+  const again = await geminiPcm(text, dialog, hints);
   if (plausibleDuration(seconds(again), text, dialog, 1.8)) return again;
   throw new AiError(GARBLED);
 }
 
-async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
+async function geminiAudioUrl(text: string, dialog: boolean, hints?: SpeechHints): Promise<string> {
   const s = useStore.getState().settings;
-  const cacheKey = `${s.geminiTtsModel}|${s.geminiVoice}|${s.geminiVoiceB}|${dialog}|${text}`;
+  const cacheKey = `${s.geminiTtsModel}|${JSON.stringify(geminiVoices(text, dialog, hints).voices)}|${dialog}|${hintsKey(hints)}|${text}`;
   const cached = audioCache.get(cacheKey);
   if (cached) return cached;
   // one request for the whole text; only a reading that went wrong is redone in pieces (the free quota is small)
-  const out = await geminiChecked(text, dialog);
+  const out = await geminiChecked(text, dialog, hints);
   const url = pcmToWavUrl(out.pcm, out.rate);
   audioCache.set(cacheKey, url);
   return url;
@@ -356,18 +400,44 @@ export function azureVoicePair(): [string, string] {
 
 const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+const azureGender = (id: string): Gender | undefined => {
+  const v = [...AZURE_VOICES_DE, ...AZURE_VOICES_HE].find((x) => x.id === id);
+  return v ? (/жен\./.test(v.ru) ? 'f' : /муж\./.test(v.ru) ? 'm' : undefined) : undefined;
+};
+const AZURE_DEFAULTS_DE: Record<Gender, string[]> = {
+  f: ['de-DE-SeraphinaMultilingualNeural', 'de-DE-KatjaNeural', 'de-DE-AmalaNeural', 'de-DE-LouisaNeural'],
+  m: ['de-DE-FlorianMultilingualNeural', 'de-DE-ConradNeural', 'de-DE-KlausNeural', 'de-DE-KillianNeural'],
+};
+const AZURE_DEFAULTS_HE: Record<Gender, string[]> = { f: ['he-IL-HilaNeural'], m: ['he-IL-AvriNeural'] };
+
+/** Azure voices for the speakers of a text (by gender where known) and a pitch shift for a voice used twice. */
+export function azureVoicesFor(text: string, dialog: boolean, hints?: SpeechHints): { voices: Record<string, string>; pitch: Record<string, string> } {
+  const [a, b] = azureVoicePair();
+  const genders = speakerGenders(text, dialog, hints?.speakers);
+  const he = isHebrew();
+  const defaults = he ? AZURE_DEFAULTS_HE : AZURE_DEFAULTS_DE;
+  const who: (Speaker | 'N')[] = dialog ? (['A', 'B', 'C', 'D'] as Speaker[]).filter((x, i) => i < 2 || speakersIn(text).includes(x)) : ['N'];
+  // Hebrew has one voice per gender: a second speaker of the same gender gets the same voice with another pitch
+  const voices = assignVoices(who, genders, he ? [a, b] : [a, b, 'de-DE-AmalaNeural', 'de-DE-KlausNeural'], azureGender, defaults);
+  const pitch: Record<string, string> = {};
+  const seen = new Map<string, number>();
+  for (const w of who) {
+    const n = seen.get(voices[w]) ?? 0;
+    seen.set(voices[w], n + 1);
+    if (n) pitch[w] = n === 1 ? '-12%' : '+12%';
+  }
+  return { voices, pitch };
+}
+
 /** Azure Speech TTS (same key as pronunciation assessment, region westeurope): fast even for long texts. */
-async function azureAudioUrl(text: string, dialog: boolean): Promise<string> {
+async function azureAudioUrl(text: string, dialog: boolean, hints?: SpeechHints): Promise<string> {
   const s = useStore.getState().settings;
   const key = s.keys.azure?.trim();
   if (!key) throw new AiError('Для голосов Azure нужен ключ Azure Speech (Настройки).');
-  const [a, b] = azureVoicePair();
-  const cacheKey = `azure|${a}|${b}|${dialog}|${text}`;
+  const { voices, pitch } = azureVoicesFor(text, dialog, hints);
+  const cacheKey = `azure|${JSON.stringify(voices)}|${dialog}|${text}`;
   const cached = audioCache.get(cacheKey);
   if (cached) return cached;
-  // speakers C/D: further voices; Hebrew has only two, so they get a changed pitch
-  const extra = isHebrew() ? [a, b] : ['de-DE-AmalaNeural', 'de-DE-KlausNeural'];
-  const pitch = (idx: number) => (isHebrew() && idx >= 2 ? (idx === 2 ? '-12%' : '+12%') : '');
   const body = dialog
     ? text
         .split('\n')
@@ -375,14 +445,14 @@ async function azureAudioUrl(text: string, dialog: boolean): Promise<string> {
         .filter(Boolean)
         .map((line) => {
           const m = /^([ABCD]):\s*(.*)$/.exec(line);
-          const idx = m ? 'ABCD'.indexOf(m[1]) : 0;
-          const voice = [a, b, ...extra][idx] ?? a;
+          const sp = (m?.[1] ?? 'A') as Speaker;
+          const voice = voices[sp] ?? voices.A;
           const said = xml(m ? m[2] : line);
-          const p = pitch(idx);
+          const p = pitch[sp];
           return `<voice name="${voice}">${p ? `<prosody pitch="${p}">${said}</prosody>` : said}<break time="350ms"/></voice>`;
         })
         .join('')
-    : `<voice name="${a}">${xml(text)}</voice>`;
+    : `<voice name="${voices.N}">${xml(text)}</voice>`;
   let res: Response;
   try {
     res = await fetch('https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1', {
@@ -441,6 +511,8 @@ export function stopSpeaking() {
 }
 
 export interface SpeakOptions {
+  /** who speaks and where — picks voices of the right gender and gives Gemini the scene */
+  hints?: SpeechHints;
   /** text with lines "A: ..." / "B: ..." – read with two voices */
   dialog?: boolean;
   rate?: number;
@@ -495,12 +567,12 @@ export function voiceFor(text: string, dialog = false): Engine {
 }
 /** In-flight and finished generations, so a click during prefetch waits for it instead of starting again. */
 const pending = new Map<string, Promise<string>>();
-function remoteUrl(engine: Engine, text: string, dialog: boolean): Promise<string> {
+function remoteUrl(engine: Engine, text: string, dialog: boolean, hints?: SpeechHints): Promise<string> {
   const s = useStore.getState().settings;
-  const k = `${engine}|${engine === 'azure' ? azureVoicePair().join('|') : `${s.geminiVoice}|${s.geminiVoiceB}`}|${dialog}|${text}`;
+  const k = `${engine}|${engine === 'azure' ? azureVoicePair().join('|') : `${s.geminiVoice}|${s.geminiVoiceB}`}|${dialog}|${hintsKey(hints)}|${text}`;
   let p = pending.get(k);
   if (!p) {
-    p = engine === 'azure' ? azureAudioUrl(text, dialog) : geminiAudioUrl(text, dialog);
+    p = engine === 'azure' ? azureAudioUrl(text, dialog, hints) : geminiAudioUrl(text, dialog, hints);
     pending.set(k, p);
     p.catch(() => pending.delete(k));
   }
@@ -509,11 +581,11 @@ function remoteUrl(engine: Engine, text: string, dialog: boolean): Promise<strin
 
 /** Generate a long text's audio in the background (e.g. when a listening task opens) so "play" starts instantly. */
 let prefetchChain: Promise<unknown> = Promise.resolve();
-export function prefetchSpeech(text: string, opts: { dialog?: boolean } = {}): void {
+export function prefetchSpeech(text: string, opts: { dialog?: boolean; hints?: SpeechHints } = {}): void {
   const engine = engineFor(text, !!opts.dialog);
   if (engine === 'browser') return;
   // one at a time: free tiers allow only a few requests per minute
-  prefetchChain = prefetchChain.then(() => remoteUrl(engine, text, !!opts.dialog).catch(() => {}));
+  prefetchChain = prefetchChain.then(() => remoteUrl(engine, text, !!opts.dialog, opts.hints).catch(() => {}));
 }
 
 /** Audio that the browser refused to start on its own (it was generated too long after the click). */
@@ -539,7 +611,7 @@ export async function speak(text: string, opts: SpeakOptions = {}): Promise<void
   for (const engine of engines) {
     try {
       opts.onStatus?.('preparing');
-      const url = await remoteUrl(engine, text, !!opts.dialog);
+      const url = await remoteUrl(engine, text, !!opts.dialog, opts.hints);
       if (ctrl.signal.aborted) return;
       const audio = new Audio(url);
       audio.playbackRate = rate;

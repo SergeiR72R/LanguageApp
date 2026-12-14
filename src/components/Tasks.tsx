@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { ListeningText, ReadingText, Task, TaskItem } from '../content/types';
 import { prefetchSpeech, resumeSpeaking, speak, stopSpeaking, voiceFor, voiceReason } from '../lib/ai/tts';
 import { isHebrew } from '../lib/lang';
@@ -255,7 +255,8 @@ export function ListeningPlayer({ l, limit }: { l: ListeningText; limit: boolean
   const sec = usePrepareTimer(state);
   const dialog = l.kind !== 'monolog';
   // neural voices need time for long texts: start generating as soon as the task is shown
-  useEffect(() => prefetchSpeech(l.text, { dialog }), [l.text, dialog]);
+  const hints = useMemo(() => ({ speakers: l.speakers, situation: l.situation }), [l.speakers, l.situation]);
+  useEffect(() => prefetchSpeech(l.text, { dialog, hints }), [l.text, dialog, hints]);
   useEffect(() => () => stopSpeaking(), []);
   const play = async (rate?: number) => {
     if (state === 'blocked') {
@@ -273,6 +274,7 @@ export function ListeningPlayer({ l, limit }: { l: ListeningText; limit: boolean
       await speak(l.text, {
         dialog,
         rate,
+        hints,
         onStatus: (st) => {
           if (st === 'playing') started = true;
           setState(st);
