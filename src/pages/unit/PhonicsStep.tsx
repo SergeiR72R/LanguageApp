@@ -73,7 +73,7 @@ function Tile({ it, open, onOpen }: { it: PhonicsItem; open: boolean; onOpen: ()
         className="phon-head"
         onClick={() => {
           onOpen();
-          void speak(it.say ?? it.examples[0]?.de ?? it.grapheme, { rate: SLOW }).catch(() => {});
+          void speak(it.say ?? it.examples[0]?.de ?? it.grapheme, { rate: SLOW, keepNikud: true }).catch(() => {});
         }}
       >
         {isHebrew() && hasHebrew(it.grapheme) ? (

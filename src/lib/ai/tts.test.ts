@@ -68,3 +68,16 @@ describe('voice label reason', () => {
     expect(voiceReason('A: Hallo.\nB: Tag.', true)).toBe('выбран в Настройках');
   });
 });
+
+import { ttsText } from './tts';
+import * as langMod from '../lang';
+describe('Hebrew TTS text', () => {
+  it('strips nikud for Hebrew unless asked to keep it', () => {
+    const spy = vi.spyOn(langMod, 'isHebrew').mockReturnValue(true);
+    expect(ttsText('תּוֹדָה רַבָּה!')).toBe('תודה רבה!');
+    expect(ttsText('בָּ', true)).toBe('בָּ');
+    spy.mockReturnValue(false);
+    expect(ttsText('Guten Tag!')).toBe('Guten Tag!');
+    spy.mockRestore();
+  });
+});

@@ -1,6 +1,6 @@
 import { useStore } from '../store';
 import { AiError } from './llm';
-import { isHebrew, lang } from '../lang';
+import { isHebrew, lang, stripNikud } from '../lang';
 import { assignVoices, geminiVoicesFor, speakerGenders, type Gender, type Speaker } from './voices';
 
 /** What the content knows about a text: who speaks (descriptions like "Dr. Miriam Ost, Hausärztin") and the situation. */
@@ -8,6 +8,18 @@ export interface SpeechHints {
   speakers?: Partial<Record<Speaker, string>>;
   situation?: string;
 }
+/**
+ * Hebrew voices are trained on ordinary unpointed text: full nikud makes them stumble ("תּוֹדָה" read as "tavoda").
+ * The text is spoken without nikud — except letters and syllables in the alphabet lessons, where the vowel sign
+ * is the very thing to hear.
+ */
+export function ttsText(text: string, keepNikud = false): string {
+  return isHebrew() && !keepNikud ? stripNikud(text) : text;
+}
+
+/** Silence before the first word: audio devices (Bluetooth above all) wake up late and swallow the first sound. */
+const LEAD_IN_S = 0.3;
+
 const hintsKey = (h?: SpeechHints) => (h?.speakers || h?.situation ? JSON.stringify(h) : '');
 const speakersIn = (text: string): Speaker[] => [...new Set((text.match(/^\s*([ABCD])(?=:)/gm) ?? []).map((x) => x.trim() as Speaker))];
 
@@ -354,7 +366,9 @@ async function geminiAudioUrl(text: string, dialog: boolean, hints?: SpeechHints
   if (cached) return cached;
   // one request for the whole text; only a reading that went wrong is redone in pieces (the free quota is small)
   const out = await geminiChecked(text, dialog, hints);
-  const url = pcmToWavUrl(out.pcm, out.rate);
+  const lead: Pcm = { pcm: new Uint8Array(Math.round(LEAD_IN_S * out.rate) * 2), rate: out.rate };
+  const padded = joinPcm([lead, out], 0);
+  const url = pcmToWavUrl(padded.pcm, padded.rate);
   audioCache.set(cacheKey, url);
   return url;
 }
@@ -458,7 +472,7 @@ async function azureAudioUrl(text: string, dialog: boolean, hints?: SpeechHints)
     res = await fetch('https://westeurope.tts.speech.microsoft.com/cognitiveservices/v1', {
       method: 'POST',
       headers: { 'Ocp-Apim-Subscription-Key': key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3' },
-      body: `<speak version="1.0" xml:lang="${lang().locale}">${body}</speak>`,
+      body: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${lang().locale}">${body.replace(/^<voice name="([^"]+)">/, `<voice name="$1"><mstts:silence type="Leading-exact" value="${LEAD_IN_S * 1000}ms"/>`)}</speak>`,
     });
   } catch {
     throw new AiError('Нет связи с Azure TTS.');
@@ -511,6 +525,8 @@ export function stopSpeaking() {
 }
 
 export interface SpeakOptions {
+  /** Hebrew letters and syllables: speak with the vowel signs (normally they are removed, see ttsText) */
+  keepNikud?: boolean;
   /** who speaks and where — picks voices of the right gender and gives Gemini the scene */
   hints?: SpeechHints;
   /** text with lines "A: ..." / "B: ..." – read with two voices */
@@ -581,7 +597,8 @@ function remoteUrl(engine: Engine, text: string, dialog: boolean, hints?: Speech
 
 /** Generate a long text's audio in the background (e.g. when a listening task opens) so "play" starts instantly. */
 let prefetchChain: Promise<unknown> = Promise.resolve();
-export function prefetchSpeech(text: string, opts: { dialog?: boolean; hints?: SpeechHints } = {}): void {
+export function prefetchSpeech(raw: string, opts: { dialog?: boolean; hints?: SpeechHints } = {}): void {
+  const text = ttsText(raw);
   const engine = engineFor(text, !!opts.dialog);
   if (engine === 'browser') return;
   // one at a time: free tiers allow only a few requests per minute
@@ -598,7 +615,8 @@ export function resumeSpeaking(): void {
 }
 
 /** Speak course-language text with the configured engine. Resolves when finished or stopped. */
-export async function speak(text: string, opts: SpeakOptions = {}): Promise<void> {
+export async function speak(raw: string, opts: SpeakOptions = {}): Promise<void> {
+  const text = ttsText(raw, opts.keepNikud);
   stopSpeaking();
   const ctrl = new AbortController();
   current = ctrl;
