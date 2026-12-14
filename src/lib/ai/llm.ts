@@ -16,15 +16,25 @@ const GEMINI_FALLBACKS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class NetworkError extends AiError {}
+/** The model did not answer in time (a "thinking" model stuck on a long task, or a lost connection). */
+class TimeoutError extends NetworkError {}
+
+/** One request may take this long; then the next model / provider gets the task. */
+export const REQUEST_TIMEOUT_MS = 100_000;
 
 async function post(baseUrl: string, headers: Record<string, string>, body: Record<string, unknown>): Promise<Response> {
   // a dropped connection (or a gateway error page without CORS headers) surfaces as "Failed to fetch": retry before giving up
   for (let attempt = 0; ; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
     try {
-      return await fetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body) });
+      return await fetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     } catch (e) {
+      if (ctrl.signal.aborted) throw new TimeoutError(`Модель не ответила за ${Math.round(REQUEST_TIMEOUT_MS / 1000)} с.`);
       if (attempt >= 1) throw new NetworkError(`Сеть недоступна или сервер не ответил (${(e as Error).message}).`);
       await sleep(1500);
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
@@ -32,13 +42,16 @@ async function post(baseUrl: string, headers: Record<string, string>, body: Reco
 /** Primary provider first; if it is unreachable or out of quota, the other free provider whose key is saved. */
 async function request(messages: ChatMessage[], json: boolean, temperature: number, effort: 'low' | 'medium' = 'low'): Promise<string> {
   const s = useStore.getState().settings;
+  const started = Date.now();
   try {
     return await requestWith(s, messages, json, temperature, effort);
   } catch (e) {
     const status = (e as { status?: number }).status ?? 0;
     const retryable = e instanceof NetworkError || (e as { quota?: boolean }).quota || (e as { empty?: boolean }).empty || status >= 500;
     const alt: LlmProvider | null = s.llmProvider === 'groq' ? 'gemini' : s.llmProvider === 'gemini' ? 'groq' : null;
-    if (!retryable || !alt || !s.keys[alt]) {
+    // after a long wait the learner is better served by an error than by another few minutes of waiting
+    if (!retryable || !alt || !s.keys[alt] || Date.now() - started > 2 * REQUEST_TIMEOUT_MS) {
+      if (e instanceof TimeoutError) throw new AiError(`${e.message} Попробуйте ещё раз или выберите в «Настройках» более быструю модель.`);
       if (e instanceof NetworkError)
         throw new AiError(
           `${e.message} Проверьте интернет и попробуйте ещё раз. Если повторяется — отключите для сайта блокировщики рекламы/VPN или добавьте в «Настройках» второй ключ (Groq или Gemini): приложение будет переключаться на него автоматически.`,
@@ -61,6 +74,7 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
     headers['X-Title'] = 'Deutsch Trainer';
   }
 
+  const started = Date.now();
   const models =
     s.llmProvider === 'groq'
       ? [model, ...GROQ_FALLBACKS.filter((m) => m !== model)]
@@ -84,7 +98,7 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
     try {
       res = await post(baseUrl, headers, body);
     } catch (e) {
-      if (e instanceof NetworkError && i + 1 < models.length) continue;
+      if (e instanceof NetworkError && i + 1 < models.length && Date.now() - started < 1.5 * REQUEST_TIMEOUT_MS) continue;
       throw e;
     }
     if (res.status >= 500 && i + 1 < models.length) continue;

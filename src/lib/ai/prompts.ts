@@ -460,9 +460,13 @@ async function generateVerified(level: Level, make: (n: number) => Promise<Exerc
   const raw = await make(count + 4);
   let good: Exercise[];
   try {
-    good = await verifyExercises(level, raw);
+    // the check is a bonus: if it takes too long, the exercises are used with the structural checks only
+    good = await Promise.race([
+      verifyExercises(level, raw),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('verify timeout')), 60_000)),
+    ]);
   } catch {
-    good = raw; // verifier unavailable (e.g. rate limit): structural checks still applied
+    good = raw; // verifier unavailable (e.g. rate limit) or slow: structural checks still applied
   }
   return good.slice(0, count);
 }
