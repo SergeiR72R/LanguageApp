@@ -1,4 +1,6 @@
 import type { VocabItem } from '../content/types';
+import { HE_PICTURES } from '../content/he/pictures';
+import { stripNikud } from './lang';
 
 /** File name (without extension) of a word's picture: "Lebenslauf" → "lebenslauf", "sich bewerben" → "sich-bewerben". */
 export function wordSlug(de: string): string {
@@ -18,7 +20,14 @@ const bySlug = new Map<string, string>(
   Object.entries(files).map(([path, url]) => [path.split('/').pop()!.replace(/\.(webp|png|jpe?g)$/i, ''), url]),
 );
 
+const HEBREW = /[\u0590-\u05FF]/;
+
 export function wordImage(v: VocabItem): string | undefined {
+  // Hebrew words borrow the picture of the German word with the same meaning
+  if (HEBREW.test(v.de)) {
+    const slug = HE_PICTURES[stripNikud(v.de).trim()];
+    return slug ? bySlug.get(slug) : undefined;
+  }
   return bySlug.get(wordSlug(v.de));
 }
 
