@@ -5,7 +5,7 @@ import { separateProfiles } from '../lib/repair';
 import { isSyncEnabled, syncNow } from '../lib/sync';
 import { PROVIDERS, browserSttSupported, providerInfo } from '../lib/ai/providers';
 import { chat, listModels } from '../lib/ai/llm';
-import { azureVoicePair, azureVoices, germanVoices, onVoicesReady, speak } from '../lib/ai/tts';
+import { GEMINI_TTS_RETIRED, azureVoicePair, azureVoices, germanVoices, onVoicesReady, speak } from '../lib/ai/tts';
 import { isHebrew, lang } from '../lib/lang';
 import { Card, ErrorBox, Spinner } from '../components/ui';
 import { newProfilePrompt } from '../components/ProfileMenu';
@@ -454,6 +454,16 @@ export function Settings() {
               Модель TTS
               <input className="text-input" value={st.geminiTtsModel} onChange={(e) => s.updateSettings({ geminiTtsModel: e.target.value })} />
             </label>
+            <div className="row wrap">
+              {['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'].map((m) => (
+                <button key={m} className={`chip ${st.geminiTtsModel === m ? 'active' : ''}`} onClick={() => s.updateSettings({ geminiTtsModel: m })}>
+                  {m}
+                </button>
+              ))}
+            </div>
+            {GEMINI_TTS_RETIRED.includes(st.geminiTtsModel) && (
+              <p className="tiny muted">Эту модель Google отключает (18 декабря 2026) — озвучка сначала пробует gemini-3.8-flash-tts.</p>
+            )}
             <div className="grid-2">
               <label className="field">
                 Голос A

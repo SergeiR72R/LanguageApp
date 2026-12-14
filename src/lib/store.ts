@@ -48,7 +48,7 @@ export const defaultSettings: Settings = {
   ttsProvider: 'browser',
   browserVoice: '',
   browserVoiceB: '',
-  geminiTtsModel: 'gemini-2.5-flash-preview-tts',
+  geminiTtsModel: 'gemini-3.8-flash-tts',
   geminiVoice: 'Kore',
   geminiVoiceB: 'Puck',
   geminiLongOnly: true,

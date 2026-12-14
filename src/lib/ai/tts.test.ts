@@ -27,3 +27,15 @@ describe('Gemini TTS sanity check', () => {
     expect(plausibleDuration(normal * 0.4, dialog, true, 1.45)).toBe(false); // cut off
   });
 });
+
+import { ttsCandidates } from './tts';
+describe('Gemini TTS model order', () => {
+  it('skips a retired preview at first, but still tries it last', () => {
+    const c = ttsCandidates('gemini-2.5-flash-preview-tts');
+    expect(c[0]).toBe('gemini-3.8-flash-tts');
+    expect(c).toContain('gemini-2.5-flash-preview-tts');
+  });
+  it('keeps a current model the learner chose in first place', () => {
+    expect(ttsCandidates('gemini-3.8-flash-lite-tts')[0]).toBe('gemini-3.8-flash-lite-tts');
+  });
+});

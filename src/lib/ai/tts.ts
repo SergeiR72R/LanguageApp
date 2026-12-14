@@ -93,7 +93,28 @@ async function speakBrowser(text: string, rate: number, voiceName: string, fallb
 
 const audioCache = new Map<string, string>();
 
-export const GEMINI_TTS_FALLBACKS = ['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-pro-preview-tts'];
+/** Current TTS models first; the 2.5 previews are being retired by Google (shutdown announced for 18.12.2026). */
+export const GEMINI_TTS_FALLBACKS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
+export const GEMINI_TTS_RETIRED = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts', 'gemini-3.1-flash-tts-preview'];
+
+/** Models to try, in order: the chosen one (unless it is a retired preview), then the known alternatives. */
+export function ttsCandidates(chosen: string): string[] {
+  const c = chosen?.trim();
+  const first = c && !GEMINI_TTS_RETIRED.includes(c) ? [c] : [];
+  return [...new Set([...first, ...GEMINI_TTS_FALLBACKS, ...(c ? [c] : [])])];
+}
+
+/** TTS models this key can use, from the model list (names change over time). */
+let listedTts: Promise<string[]> | null = null;
+function listTtsModels(key: string): Promise<string[]> {
+  listedTts ??= fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': key } })
+    .then((r) => (r.ok ? r.json() : { models: [] }))
+    .then((d: { models?: { name: string }[] }) =>
+      (d.models ?? []).map((m) => m.name.replace(/^models\//, '')).filter((n) => /tts/i.test(n)),
+    )
+    .catch(() => []);
+  return listedTts;
+}
 
 function pcmToWavUrl(pcm: Uint8Array, sampleRate = 24000): string {
   const header = new ArrayBuffer(44);
@@ -195,34 +216,63 @@ async function geminiPcm(text: string, dialog: boolean): Promise<Pcm> {
     : dialog
       ? `Lies diesen deutschen Dialog natürlich und deutlich vor, in normalem Sprechtempo. Lies jede Zeile genau einmal, von der ersten bis zur letzten, ohne etwas zu wiederholen:\n${text}`
       : `Lies den folgenden deutschen Text natürlich und deutlich vor, genau einmal von Anfang bis Ende, ohne etwas zu wiederholen:\n${text}`;
-  // Model names change over time: try the configured one first, then known alternatives.
-  const candidates = [...new Set([s.geminiTtsModel, ...GEMINI_TTS_FALLBACKS])].filter(Boolean);
+  // Model names change and each model has its own quota: try the chosen one, then the alternatives.
+  const tried = new Set<string>();
   let res: Response | undefined;
   let lastErr = '';
-  for (const model of candidates) {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig },
-      }),
-    });
+  let lastStatus = 0;
+  let quotaDay = false;
+  let quotaHit = false;
+  const attempt = async (model: string): Promise<'ok' | 'next' | 'stop'> => {
+    tried.add(model);
+    try {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig },
+        }),
+      });
+    } catch {
+      lastStatus = 0;
+      lastErr = 'нет связи с Google';
+      return 'next';
+    }
     if (res.ok) {
       if (model !== s.geminiTtsModel) useStore.getState().updateSettings({ geminiTtsModel: model });
-      break;
+      return 'ok';
     }
+    lastStatus = res.status;
     lastErr = await res.text().catch(() => '');
-    // 404 = model unknown, 400 = model can't do audio: try the next one; other errors are final
-    if (res.status !== 404 && res.status !== 400) break;
-  }
-  if (!res || !res.ok) {
-    if (res?.status === 429) {
-      const daily = /PerDay|per day|daily/i.test(lastErr);
-      throw Object.assign(new AiError(daily ? 'Дневной лимит Gemini TTS исчерпан.' : 'Лимит Gemini TTS в минуту исчерпан.'), { quota: daily ? 'day' : 'minute' });
+    if (res.status === 401 || res.status === 403 || (res.status === 400 && /API key/i.test(lastErr))) return 'stop';
+    if (res.status === 429) {
+      quotaHit = true;
+      if (/PerDay|per day|daily/i.test(lastErr)) quotaDay = true;
     }
-    if (res?.status === 400 && /API key/i.test(lastErr)) throw new AiError('Ключ Gemini не принят. Проверьте его в настройках.');
-    throw new AiError(`Gemini TTS ${res?.status}: ${lastErr.slice(0, 200)}`);
+    // 404 unknown model, 400 model can't do audio, 429 this model's quota, 5xx overloaded: the next model may work
+    return 'next';
+  };
+  let outcome: 'ok' | 'next' | 'stop' = 'next';
+  for (const model of ttsCandidates(s.geminiTtsModel)) {
+    outcome = await attempt(model);
+    if (outcome !== 'next') break;
+  }
+  if (outcome === 'next') {
+    for (const model of await listTtsModels(key)) {
+      if (tried.has(model)) continue;
+      outcome = await attempt(model);
+      if (outcome !== 'next') break;
+    }
+  }
+  if (outcome !== 'ok' || !res) {
+    if (lastStatus === 401 || lastStatus === 403 || (lastStatus === 400 && /API key/i.test(lastErr)))
+      throw new AiError('Ключ Gemini не принят для озвучки. Проверьте его в настройках.');
+    if (quotaHit) {
+      throw Object.assign(new AiError(quotaDay ? 'Дневной лимит Gemini TTS исчерпан.' : 'Лимит Gemini TTS в минуту исчерпан.'), { quota: quotaDay ? 'day' : 'minute' });
+    }
+    const detail = (/"message":\s*"([^"]+)"/.exec(lastErr)?.[1] ?? lastErr).slice(0, 160);
+    throw new AiError(`Gemini TTS ${lastStatus || ''}: ${detail}`);
   }
   const data = await res.json();
   const part = data?.candidates?.[0]?.content?.parts?.find((p: { inlineData?: { data: string } }) => p.inlineData);
@@ -240,7 +290,7 @@ const GARBLED = 'Gemini прочитал текст с повтором или �
 /** One piece read by Gemini and checked; a garbled piece is re-read in smaller pieces, then once more as is. */
 async function geminiChecked(text: string, dialog: boolean, depth = 0): Promise<Pcm> {
   const r = await geminiPcm(text, dialog);
-  if (plausibleDuration(seconds(r), text, dialog, 1.45)) return r;
+  if (plausibleDuration(seconds(r), text, dialog, 1.6)) return r;
   const pieces = depth < 2 ? splitForTts(text, dialog, Math.max(200, Math.floor(text.length / 2.5))) : [text];
   if (pieces.length > 1) {
     const parts: Pcm[] = [];
@@ -258,12 +308,8 @@ async function geminiAudioUrl(text: string, dialog: boolean): Promise<string> {
   const cacheKey = `${s.geminiTtsModel}|${s.geminiVoice}|${s.geminiVoiceB}|${dialog}|${text}`;
   const cached = audioCache.get(cacheKey);
   if (cached) return cached;
-  // long texts are read in pieces of ~800 characters: on long inputs Gemini tends to lose its place
-  const pieces = text.length > 900 ? splitForTts(text, dialog, 800) : [text];
-  const parts: Pcm[] = [];
-  for (const p of pieces) parts.push(await geminiChecked(p, dialog));
-  if (parts.some((x) => x.rate !== parts[0].rate)) throw new AiError(GARBLED);
-  const out = parts.length > 1 ? joinPcm(parts) : parts[0];
+  // one request for the whole text; only a reading that went wrong is redone in pieces (the free quota is small)
+  const out = await geminiChecked(text, dialog);
   const url = pcmToWavUrl(out.pcm, out.rate);
   audioCache.set(cacheKey, url);
   return url;
