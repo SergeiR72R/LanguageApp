@@ -71,7 +71,7 @@ export function ConversationPanel({
   const userTurns = turns.filter((t) => t.role === 'user').length;
 
   useEffect(() => {
-    if (autoSpeak) speak(opener).catch(() => {});
+    if (autoSpeak) speak(opener, { live: true }).catch(() => {});
     return () => stopSpeaking();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opener]);
@@ -102,7 +102,7 @@ export function ConversationPanel({
       if (id !== run.current) return;
       setTurns((prev) => [...prev.slice(0, history.length), { role: 'ai', text: r.reply }]);
       logActivity({ spokenTurns: 1 });
-      if (autoSpeak) speak(r.reply).catch(() => {});
+      if (autoSpeak) speak(r.reply, { live: true }).catch(() => {});
     } catch (e) {
       if (id === run.current) setErr((e as Error).message);
     } finally {
@@ -176,7 +176,7 @@ export function ConversationPanel({
                 <span className={`de ${showText ? '' : 'blurred'}`} onClick={() => setShowText(true)}>
                   {t.text}
                 </span>{' '}
-                <SpeakButton text={t.text} />
+                <SpeakButton text={t.text} live />
               </>
             ) : (
               <>

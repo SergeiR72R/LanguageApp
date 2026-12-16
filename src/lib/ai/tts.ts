@@ -160,6 +160,8 @@ function pcmToWavUrl(pcm: Uint8Array, sampleRate = 24000): string {
 interface Pcm {
   pcm: Uint8Array;
   rate: number;
+  /** the Gemini model that read it */
+  model?: string;
 }
 
 /**
@@ -255,7 +257,8 @@ function geminiVoices(text: string, dialog: boolean, hints?: SpeechHints) {
   return { genders, voices };
 }
 
-async function geminiPcm(text: string, dialog: boolean, hints?: SpeechHints): Promise<Pcm> {
+/** `only` = this model and no other: pieces of one text must sound like one voice, a fallback model sounds different. */
+async function geminiPcm(text: string, dialog: boolean, hints?: SpeechHints, only?: string): Promise<Pcm> {
   const s = useStore.getState().settings;
   const key = s.keys.gemini;
   if (!key) throw new AiError('Для Gemini TTS нужен ключ Google AI Studio (Настройки).');
@@ -310,13 +313,16 @@ async function geminiPcm(text: string, dialog: boolean, hints?: SpeechHints): Pr
     return 'next';
   };
   let outcome: 'ok' | 'next' | 'stop' = 'next';
-  for (const model of ttsCandidates(s.geminiTtsModel)) {
+  let used = '';
+  for (const model of only ? [only] : ttsCandidates(s.geminiTtsModel)) {
+    used = model;
     outcome = await attempt(model);
     if (outcome !== 'next') break;
   }
-  if (outcome === 'next') {
+  if (outcome === 'next' && !only) {
     for (const model of await listTtsModels(key)) {
       if (tried.has(model)) continue;
+      used = model;
       outcome = await attempt(model);
       if (outcome !== 'next') break;
     }
@@ -338,23 +344,32 @@ async function geminiPcm(text: string, dialog: boolean, hints?: SpeechHints): Pr
   const bin = atob(part.inlineData.data);
   const pcm = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
-  return { pcm, rate };
+  return { pcm, rate, model: used };
 }
 
 const GARBLED = 'Gemini прочитал текст с повтором или не до конца — использую другой голос.';
 
 /** One piece read by Gemini and checked; a garbled piece is re-read in smaller pieces, then once more as is. */
-async function geminiChecked(text: string, dialog: boolean, hints?: SpeechHints, depth = 0): Promise<Pcm> {
-  const r = await geminiPcm(text, dialog, hints);
+/** Shorter texts (a conversation reply, a few sentences) are never cut into separately read pieces. */
+const SPLIT_FROM = 600;
+
+/**
+ * One piece read by Gemini and checked; a garbled long text is re-read in smaller pieces, a short one once more as is.
+ * All pieces are read by the model that read the first attempt: a piece from another model sounds like another person.
+ */
+export async function geminiChecked(text: string, dialog: boolean, hints?: SpeechHints, depth = 0, only?: string): Promise<Pcm> {
+  const r = await geminiPcm(text, dialog, hints, only);
   if (plausibleDuration(seconds(r), text, dialog, 1.6)) return r;
-  const pieces = depth < 2 ? splitForTts(text, dialog, Math.max(200, Math.floor(text.length / 2.5))) : [text];
+  const model = only ?? r.model;
+  const pieces =
+    depth < 2 && text.length >= SPLIT_FROM ? splitForTts(text, dialog, Math.max(250, Math.floor(text.length / 2.5))) : [text];
   if (pieces.length > 1) {
     const parts: Pcm[] = [];
-    for (const p of pieces) parts.push(await geminiChecked(p, dialog, hints, depth + 1));
+    for (const p of pieces) parts.push(await geminiChecked(p, dialog, hints, depth + 1, model));
     if (parts.some((x) => x.rate !== parts[0].rate)) throw new AiError(GARBLED);
-    return joinPcm(parts);
+    return { ...joinPcm(parts), model };
   }
-  const again = await geminiPcm(text, dialog, hints);
+  const again = await geminiPcm(text, dialog, hints, model);
   if (plausibleDuration(seconds(again), text, dialog, 1.8)) return again;
   throw new AiError(GARBLED);
 }
@@ -535,6 +550,11 @@ export interface SpeakOptions {
   onError?: (e: Error) => void;
   /** always use the engine chosen in the settings (voice test), ignoring the quota-saving rules */
   force?: boolean;
+  /**
+   * Live conversation: every reply in the same, quickly generated voice — Azure when there is a key
+   * (fast, large free quota), otherwise the chosen engine for every length.
+   */
+  live?: boolean;
   /** 'preparing' while a neural voice generates the audio, 'playing' once sound starts */
   onStatus?: (s: 'preparing' | 'playing' | 'blocked') => void;
 }
@@ -547,9 +567,10 @@ type Engine = 'azure' | 'gemini' | 'browser';
  * speakers C/D — Gemini has only two voices; short phrases when saving the quota) goes to Azure if there is a key,
  * otherwise to the browser voice. `force` = always the chosen engine (voice test).
  */
-function engineFor(text: string, dialog: boolean, force = false): Engine {
+function engineFor(text: string, dialog: boolean, force = false, live = false): Engine {
   const s = useStore.getState().settings;
   const azure = !!s.keys.azure?.trim();
+  if (live) return azure ? 'azure' : s.ttsProvider === 'gemini' && s.keys.gemini ? 'gemini' : 'browser';
   if (s.ttsProvider === 'azure' && azure) return 'azure';
   // Hebrew: Azure's Israeli voices are reliable; Gemini only without an Azure key
   if (s.ttsProvider === 'gemini' && isHebrew() && azure) return 'azure';
@@ -623,7 +644,7 @@ export async function speak(raw: string, opts: SpeakOptions = {}): Promise<void>
   const s = useStore.getState().settings;
   const rate = opts.rate ?? s.speechRate;
 
-  const first = engineFor(text, !!opts.dialog, opts.force);
+  const first = engineFor(text, !!opts.dialog, opts.force, opts.live);
   // a failing Gemini falls back to Azure (if there is a key), then to the browser voice — and says so on screen
   const engines: Engine[] = first === 'gemini' && s.keys.azure?.trim() ? ['gemini', 'azure'] : first === 'browser' ? [] : [first];
   for (const engine of engines) {

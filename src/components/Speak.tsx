@@ -25,8 +25,11 @@ export function SpeakButton({
   label,
   className = '',
   prefetch,
+  live,
 }: {
   text: string;
+  /** a conversation reply: same voice as the automatic reading (see SpeakOptions.live) */
+  live?: boolean;
   dialog?: boolean;
   rate?: number;
   label?: string;
@@ -61,7 +64,7 @@ export function SpeakButton({
     setState('playing');
     setErr('');
     try {
-      await speak(text, { dialog, rate, onError: (e) => setErr(e.message), onStatus: (st) => activeSetter === setState && setState(st) });
+      await speak(text, { dialog, rate, live, onError: (e) => setErr(e.message), onStatus: (st) => activeSetter === setState && setState(st) });
     } catch (e) {
       setErr((e as Error).message);
     } finally {

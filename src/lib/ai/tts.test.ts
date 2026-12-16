@@ -11,7 +11,7 @@ vi.hoisted(() => {
     length: 0,
   };
 });
-import { plausibleDuration, splitForTts } from './tts';
+import { geminiChecked, plausibleDuration, splitForTts } from './tts';
 import { unit as b1u04 } from '../../content/b1/u04';
 
 const dialog = b1u04.listening.text;
@@ -79,5 +79,30 @@ describe('Hebrew TTS text', () => {
     spy.mockReturnValue(false);
     expect(ttsText('Guten Tag!')).toBe('Guten Tag!');
     spy.mockRestore();
+  });
+});
+
+describe('Gemini TTS: a short text keeps one voice', () => {
+  /** silence of `sec` seconds as Gemini returns it (16-bit PCM, 24 kHz, base64) */
+  const audio = (sec: number) => ({
+    candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;rate=24000', data: btoa('\0'.repeat(Math.round(sec * 24000) * 2)) } }] } }],
+  });
+  it('a garbled conversation reply is re-read whole by the same model, not in halves', async () => {
+    useStore.setState((st) => ({ settings: { ...st.settings, geminiTtsModel: 'gemini-3.8-flash-tts', keys: { ...st.settings.keys, gemini: 'k' } } }));
+    const text = 'Ja, natürlich. Sie können am Donnerstag um zehn Uhr kommen. Bringen Sie bitte Ihre Versichertenkarte mit. Haben Sie Fieber oder Halsschmerzen? Und seit wann genau fühlen Sie sich schlecht?';
+    const calls: { model: string; prompt: string }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+      const model = decodeURIComponent(/models\/([^:]+):/.exec(url)![1]);
+      calls.push({ model, prompt: JSON.parse(init.body).contents[0].parts[0].text });
+      if (calls.length === 1) return new Response(JSON.stringify(audio(40)), { status: 200 }); // read twice
+      if (model === 'gemini-3.8-flash-tts' && calls.length === 2) return new Response(JSON.stringify(audio(text.length / 14)), { status: 200 });
+      return new Response('{}', { status: 429 });
+    });
+    const r = await geminiChecked(text, false);
+    vi.unstubAllGlobals();
+    expect(calls).toHaveLength(2);
+    expect(calls.every((c) => c.model === 'gemini-3.8-flash-tts')).toBe(true);
+    expect(calls[1].prompt).toContain(text);
+    expect(r.model).toBe('gemini-3.8-flash-tts');
   });
 });
