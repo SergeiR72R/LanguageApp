@@ -10,7 +10,7 @@ import { WritingFeedbackView } from '../../components/WritingFeedbackView';
 import { HandwritingUpload } from '../../components/HandwritingUpload';
 import { UmlautKeys } from '../../components/ExerciseView';
 import { isHebrew } from '../../lib/lang';
-import { AiRequired, Card, ErrorBox, Spinner } from '../../components/ui';
+import { AiRequired, AiSpinner, Card, ErrorBox } from '../../components/ui';
 
 const draftKey = (id: string) => profileScopedKey(`draft-writing-${id}`);
 
@@ -48,20 +48,23 @@ export function WritingStep({ unit, onNext }: { unit: Unit; onNext: () => void }
     }
   };
 
+  const run = useRef(0);
   const submit = async () => {
+    const id = ++run.current;
     setBusy(true);
     setErr('');
     try {
       const r = await checkWriting({ level: unit.level, task: W.taskDe, points: W.points, text, grammarFocus: unit.grammar.topic });
+      if (id !== run.current) return; // cancelled
       setFb(r);
       addMistakes(r.errors.map((e) => ({ ...e, source: 'writing' as const, unitId: unit.id, context: sentenceOf(text, e.original), contextFixed: sentenceOf(r.correctedText, e.correction) })));
       addWriting({ unitId: unit.id, task: W.taskDe, text, score: r.score, cefr: r.cefr, feedback: r });
       logActivity({ wordsWritten: words });
       completeStep(unit.id, 'writing', r.score / 100);
     } catch (e) {
-      setErr((e as Error).message);
+      if (id === run.current) setErr((e as Error).message);
     } finally {
-      setBusy(false);
+      if (id === run.current) setBusy(false);
     }
   };
 
@@ -126,7 +129,15 @@ export function WritingStep({ unit, onNext }: { unit: Unit; onNext: () => void }
             </button>
           ) : null}
         </div>
-        {busy && <Spinner text="ИИ проверяет текст (10–30 сек)…" />}
+        {busy && (
+          <AiSpinner
+            text="ИИ проверяет текст…"
+            onCancel={() => {
+              run.current++;
+              setBusy(false);
+            }}
+          />
+        )}
         <ErrorBox error={err} />
         {!ai && (
           <>

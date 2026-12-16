@@ -6,7 +6,7 @@ import { useStore, type PlacementResult } from '../lib/store';
 import { isLlmConfigured } from '../lib/ai/providers';
 import { assessSample } from '../lib/ai/prompts';
 import { countWords } from '../lib/grading';
-import { Card, ErrorBox, ProgressBar, Spinner } from '../components/ui';
+import { AiSpinner, Card, ErrorBox, ProgressBar } from '../components/ui';
 import { isHebrew, lang } from '../lib/lang';
 import { speak, stopSpeaking } from '../lib/ai/tts';
 
@@ -167,7 +167,7 @@ export function Placement() {
               Пропустить
             </button>
           </div>
-          {busy && <Spinner text="ИИ оценивает текст…" />}
+          {busy && <AiSpinner text="ИИ оценивает текст…" />}
           <ErrorBox error={err} />
         </Card>
       </div>

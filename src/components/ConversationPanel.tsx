@@ -30,7 +30,7 @@ function shortPronunciation(t: SpeechResult): Promise<ConversationTurn['pron'] |
   return undefined;
 }
 import { ErrorList } from './WritingFeedbackView';
-import { ErrorBox, Spinner } from './ui';
+import { AiSpinner, ErrorBox } from './ui';
 
 export function ConversationPanel({
   level,
@@ -197,7 +197,7 @@ export function ConversationPanel({
             )}
           </div>
         ))}
-        {busy && <Spinner text={summary ? 'Готовлю разбор…' : 'Собеседник думает…'} />}
+        {busy && <AiSpinner text={summary ? 'Готовлю разбор…' : 'Собеседник думает…'} />}
         <div ref={endRef} />
       </div>
       <ErrorBox error={mic.error || err} />

@@ -9,7 +9,7 @@ import { generateExercises } from '../../lib/ai/prompts';
 import { ExerciseSession } from '../../components/ExerciseSession';
 import { Markdown, Table } from '../../components/Markdown';
 import { SpeakButton } from '../../components/Speak';
-import { Card, ErrorBox, Spinner } from '../../components/ui';
+import { AiSpinner, Card, ErrorBox } from '../../components/ui';
 
 export function GrammarLesson({ unit }: { unit: Unit }) {
   const g = unit.grammar;
@@ -147,7 +147,7 @@ export function GrammarStep({ unit, onNext }: { unit: Unit; onNext: () => void }
                   Следующий шаг →
                 </button>
               </div>
-              {busy && <Spinner text="Генерирую упражнения…" />}
+              {busy && <AiSpinner text="Генерирую упражнения…" />}
               <ErrorBox error={err} />
             </>
           )}
@@ -223,7 +223,7 @@ export function GrammarStep({ unit, onNext }: { unit: Unit; onNext: () => void }
                   </button>
                 )}
               </div>
-              {busy && <Spinner text="Генерирую упражнения…" />}
+              {busy && <AiSpinner text="Генерирую упражнения…" />}
               <ErrorBox error={err} />
             </>
           );

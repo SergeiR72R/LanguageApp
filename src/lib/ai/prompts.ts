@@ -43,6 +43,10 @@ Fasse gleiche Fehler nicht zu einem langen Satz zusammen, jeder Fehler ein eigen
  * Models tend to list only some errors of a long text. Every difference between the text and the corrected
  * version must appear: corrections the model didn't describe are explained in a short second request.
  */
+function withTimeout<T>(ms: number, p: Promise<T>): Promise<T> {
+  return Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+}
+
 async function completeErrors(text: string, corrected: string, describedRaw: AiError[], level: Level): Promise<AiError[]> {
   if (!corrected.trim()) return describedRaw;
   // self-check: an error whose "correction" isn't in the corrected text contradicts the model's own correction
@@ -52,7 +56,8 @@ async function completeErrors(text: string, corrected: string, describedRaw: AiE
   if (missing.length) {
     let notes: { i?: number; category?: string; ruleRu?: string; explanationRu?: string }[] = [];
     try {
-      const r = await chatJson<{ items?: typeof notes }>(
+      // a bonus: if it takes too long, the corrections are shown without an explanation
+      const r = await withTimeout(45_000, chatJson<{ items?: typeof notes }>(
         [
           {
             role: 'system',
@@ -65,7 +70,7 @@ Antworte NUR mit JSON: {"items":[{"i":Nummer,"category":"...","ruleRu":"...","ex
           { role: 'user', content: missing.map((h, i) => `${i + 1}. ${h.original} → ${h.correction}`).join('\n') },
         ],
         0.2,
-      );
+      ));
       notes = Array.isArray(r.items) ? r.items : [];
     } catch {
       /* the corrections are still shown, without an explanation */
@@ -461,10 +466,7 @@ async function generateVerified(level: Level, make: (n: number) => Promise<Exerc
   let good: Exercise[];
   try {
     // the check is a bonus: if it takes too long, the exercises are used with the structural checks only
-    good = await Promise.race([
-      verifyExercises(level, raw),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('verify timeout')), 60_000)),
-    ]);
+    good = await withTimeout(60_000, verifyExercises(level, raw));
   } catch {
     good = raw; // verifier unavailable (e.g. rate limit) or slow: structural checks still applied
   }

@@ -7,7 +7,7 @@ import { generateListening, type GeneratedListening } from '../../lib/ai/prompts
 import { SpeakButton } from '../../components/Speak';
 import { ListeningPractice } from '../../components/Tasks';
 import { unitMore } from '../../content';
-import { Card, ErrorBox, Spinner } from '../../components/ui';
+import { AiSpinner, Card, ErrorBox } from '../../components/ui';
 
 export function ListeningTask({
   title,
@@ -204,7 +204,7 @@ export function ListeningStep({ unit, onNext }: { unit: Unit; onNext: () => void
           </button>
         )}
       </div>
-      {busy && <Spinner text="ИИ пишет новый текст…" />}
+      {busy && <AiSpinner text="ИИ пишет новый текст…" />}
       <ErrorBox error={err} />
     </div>
   );

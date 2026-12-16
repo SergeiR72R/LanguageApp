@@ -12,7 +12,7 @@ import { WritingFeedbackView } from '../components/WritingFeedbackView';
 import { HandwritingUpload } from '../components/HandwritingUpload';
 import { ConversationPanel } from '../components/ConversationPanel';
 import { useSpeechInput } from '../components/useSpeechInput';
-import { AiRequired, Card, ErrorBox, ProgressBar, Spinner } from '../components/ui';
+import { AiRequired, AiSpinner, Card, ErrorBox, ProgressBar, Spinner } from '../components/ui';
 import { isHebrew, lang } from '../lib/lang';
 
 type Module = ExamResult['module'];
@@ -414,7 +414,7 @@ function SchreibenModule({ exam, onExit }: { exam: MockExam; onExit: () => void 
               Сдать на проверку
             </button>
           </div>
-          {busy && <Spinner text="ИИ-экзаменатор проверяет тексты (до минуты)…" />}
+          {busy && <AiSpinner text="ИИ-экзаменатор проверяет тексты…" />}
           <ErrorBox error={err} />
         </>
       )}
@@ -518,7 +518,7 @@ function SpeakingTaskView({ exam, t, onScored }: { exam: MockExam; t: ExamSpeaki
           }
         />
       )}
-      {busy && <Spinner text="ИИ-экзаменатор оценивает…" />}
+      {busy && <AiSpinner text="ИИ-экзаменатор оценивает…" />}
       <ErrorBox error={err} />
       {fb && (
         <div className="info-box">

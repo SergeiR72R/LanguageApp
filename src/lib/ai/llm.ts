@@ -83,6 +83,7 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
         : [model];
   let waited = false;
   let lowered = false;
+  const noEffort = new Set<string>();
   let curEffort = effort;
   for (let i = 0; i < models.length; i++) {
     const m = models[i];
@@ -93,6 +94,8 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
     if (json) body.response_format = { type: 'json_object' };
     // gpt-oss "thinks" before answering; low effort saves tokens (= free quota) and time
     if (m.startsWith('openai/gpt-oss')) body.reasoning_effort = curEffort;
+    // Gemini thinks at full depth by default, which makes a writing check take minutes: limit it
+    if (m.startsWith('gemini-') && !noEffort.has(m)) body.reasoning_effort = curEffort;
 
     let res: Response;
     try {
@@ -117,6 +120,12 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
       throw Object.assign(new AiError('Модель вернула пустой ответ. Попробуйте ещё раз через минуту.'), { empty: true });
     }
     const text = await res.text().catch(() => '');
+    // a model that does not accept the thinking limit: same model again without it
+    if (res.status === 400 && 'reasoning_effort' in body && /reasoning|thinking/i.test(text) && !noEffort.has(m)) {
+      noEffort.add(m);
+      i--;
+      continue;
+    }
     if (res.status === 429) {
       const retryAfter = Number(res.headers.get('retry-after') ?? 0);
       // per-minute limit: wait briefly and retry the same model once
