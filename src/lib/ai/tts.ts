@@ -89,8 +89,9 @@ async function speakBrowser(text: string, rate: number, voiceName: string, fallb
   if (signal.aborted) return;
   return new Promise((resolve, reject) => {
     if (typeof speechSynthesis === 'undefined') return reject(new AiError('Браузер не поддерживает синтез речи.'));
-    // Chrome cuts long utterances – split by sentences.
-    const chunks = text.match(/[^.!?…]+[.!?…]*\s*/g) ?? [text];
+    // Chrome cuts long utterances – split by sentences. A short phrase stays one utterance: Chrome's online voices
+    // sometimes fail on a sentence and the next one comes in another (local) voice.
+    const chunks = text.length <= 250 ? [text] : (text.match(/[^.!?…]+[.!?…]*\s*/g) ?? [text]);
     const voice = pickVoice(voiceName, fallbackIndex);
     let i = 0;
     const next = () => {
