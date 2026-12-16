@@ -36,13 +36,24 @@ export function Spinner({ text }: { text?: string }) {
 }
 
 /** Spinner for an AI request: counts the seconds, explains a long wait and can offer «Отменить». */
-export function AiSpinner({ text, slowNote, onCancel }: { text: string; slowNote?: string; onCancel?: () => void }) {
+export function AiSpinner({
+  text,
+  slowNote,
+  slowAfter = 45,
+  onCancel,
+}: {
+  text: string;
+  slowNote?: string;
+  /** seconds before the note is shown */
+  slowAfter?: number;
+  onCancel?: () => void;
+}) {
   const [sec, setSec] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setSec((x) => x + 1), 1000);
     return () => clearInterval(t);
   }, []);
-  const note = sec >= 45 ? ` — ${slowNote ?? 'модель сейчас отвечает медленно; если она не ответит, приложение само попробует другую'}` : '';
+  const note = sec >= slowAfter ? ` — ${slowNote ?? 'модель сейчас отвечает медленно; если она не ответит, приложение само попробует другую'}` : '';
   return (
     <div className="row wrap">
       <Spinner text={`${text} ${sec} с${note}`} />

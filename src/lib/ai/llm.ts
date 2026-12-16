@@ -22,15 +22,15 @@ class TimeoutError extends NetworkError {}
 /** One request may take this long; then the next model / provider gets the task. */
 export const REQUEST_TIMEOUT_MS = 100_000;
 
-async function post(baseUrl: string, headers: Record<string, string>, body: Record<string, unknown>): Promise<Response> {
+async function post(baseUrl: string, headers: Record<string, string>, body: Record<string, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   // a dropped connection (or a gateway error page without CORS headers) surfaces as "Failed to fetch": retry before giving up
   for (let attempt = 0; ; attempt++) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       return await fetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     } catch (e) {
-      if (ctrl.signal.aborted) throw new TimeoutError(`Модель не ответила за ${Math.round(REQUEST_TIMEOUT_MS / 1000)} с.`);
+      if (ctrl.signal.aborted) throw new TimeoutError(`Модель не ответила за ${Math.round(timeoutMs / 1000)} с.`);
       if (attempt >= 1) throw new NetworkError(`Сеть недоступна или сервер не ответил (${(e as Error).message}).`);
       await sleep(1500);
     } finally {
@@ -40,17 +40,27 @@ async function post(baseUrl: string, headers: Record<string, string>, body: Reco
 }
 
 /** Primary provider first; if it is unreachable or out of quota, the other free provider whose key is saved. */
-async function request(messages: ChatMessage[], json: boolean, temperature: number, effort: 'low' | 'medium' = 'low'): Promise<string> {
+/**
+ * `timeoutMs` per model: a live conversation must not wait 100 s for one model –
+ * with a short limit a slow or rate-limited model is skipped at once for the next one.
+ */
+async function request(
+  messages: ChatMessage[],
+  json: boolean,
+  temperature: number,
+  effort: 'low' | 'medium' = 'low',
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<string> {
   const s = useStore.getState().settings;
   const started = Date.now();
   try {
-    return await requestWith(s, messages, json, temperature, effort);
+    return await requestWith(s, messages, json, temperature, effort, timeoutMs);
   } catch (e) {
     const status = (e as { status?: number }).status ?? 0;
     const retryable = e instanceof NetworkError || (e as { quota?: boolean }).quota || (e as { empty?: boolean }).empty || status >= 500;
     const alt: LlmProvider | null = s.llmProvider === 'groq' ? 'gemini' : s.llmProvider === 'gemini' ? 'groq' : null;
     // after a long wait the learner is better served by an error than by another few minutes of waiting
-    if (!retryable || !alt || !s.keys[alt] || Date.now() - started > 2 * REQUEST_TIMEOUT_MS) {
+    if (!retryable || !alt || !s.keys[alt] || Date.now() - started > 2 * timeoutMs) {
       if (e instanceof TimeoutError) throw new AiError(`${e.message} Попробуйте ещё раз или выберите в «Настройках» более быструю модель.`);
       if (e instanceof NetworkError)
         throw new AiError(
@@ -58,11 +68,19 @@ async function request(messages: ChatMessage[], json: boolean, temperature: numb
         );
       throw e;
     }
-    return requestWith({ ...s, llmProvider: alt, llmModel: '' }, messages, json, temperature, effort);
+    return requestWith({ ...s, llmProvider: alt, llmModel: '' }, messages, json, temperature, effort, timeoutMs);
   }
 }
 
-async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, temperature: number, effort: 'low' | 'medium'): Promise<string> {
+async function requestWith(
+  s: Settings,
+  messages: ChatMessage[],
+  json: boolean,
+  temperature: number,
+  effort: 'low' | 'medium',
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<string> {
+  const interactive = timeoutMs < REQUEST_TIMEOUT_MS;
   const { baseUrl, key, model } = llmEndpoint(s);
   if (!baseUrl) throw new AiError('Не настроен адрес API. Откройте «Настройки».');
   if (!key && s.llmProvider !== 'custom') throw new AiError('Не указан API-ключ. Откройте «Настройки» и добавьте бесплатный ключ.');
@@ -99,9 +117,9 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
 
     let res: Response;
     try {
-      res = await post(baseUrl, headers, body);
+      res = await post(baseUrl, headers, body, timeoutMs);
     } catch (e) {
-      if (e instanceof NetworkError && i + 1 < models.length && Date.now() - started < 1.5 * REQUEST_TIMEOUT_MS) continue;
+      if (e instanceof NetworkError && i + 1 < models.length && Date.now() - started < 1.5 * Math.max(timeoutMs, REQUEST_TIMEOUT_MS)) continue;
       throw e;
     }
     if (res.status >= 500 && i + 1 < models.length) continue;
@@ -128,8 +146,8 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
     }
     if (res.status === 429) {
       const retryAfter = Number(res.headers.get('retry-after') ?? 0);
-      // per-minute limit: wait briefly and retry the same model once
-      if (!waited && retryAfter > 0 && retryAfter <= 30) {
+      // per-minute limit: wait briefly and retry the same model once (in a live conversation the next model answers at once)
+      if (!waited && retryAfter > 0 && retryAfter <= (interactive && i + 1 < models.length ? 0 : 30)) {
         waited = true;
         await sleep(retryAfter * 1000 + 300);
         i--;
@@ -149,8 +167,8 @@ async function requestWith(s: Settings, messages: ChatMessage[], json: boolean, 
   throw new AiError('Нет доступной модели.');
 }
 
-export async function chat(messages: ChatMessage[], temperature = 0.7): Promise<string> {
-  return request(messages, false, temperature);
+export async function chat(messages: ChatMessage[], temperature = 0.7, timeoutMs?: number): Promise<string> {
+  return request(messages, false, temperature, 'low', timeoutMs);
 }
 
 export function extractJson<T>(text: string): T {

@@ -65,6 +65,8 @@ export function ConversationPanel({
   const logActivity = useStore((s) => s.logActivity);
   const addConversation = useStore((s) => s.addConversation);
   const endRef = useRef<HTMLDivElement>(null);
+  /** Bumped on «Отменить»: a reply that arrives later is ignored. */
+  const run = useRef(0);
   const system = conversationSystemPrompt(level, aiRole, tasksRu);
   const userTurns = turns.filter((t) => t.role === 'user').length;
 
@@ -86,19 +88,36 @@ export function ConversationPanel({
     setTurns(history);
     // pronunciation feedback arrives on its own and is attached to this turn
     void pron?.then((p) => p && setTurns((prev) => prev.map((t, i) => (i === idx ? { ...t, pron: p } : t)))).catch(() => {});
+    await askReply(history);
+  };
+
+  /** The partner's answer to `history` (which ends with the learner's turn). */
+  const askReply = async (history: ConversationTurn[]) => {
+    const id = ++run.current;
+    setErr('');
     setBusy(true);
     try {
       // the learner's turns are checked together once the conversation is over (button «Завершить и проверить»)
       const r = await conversationTurn(system, history, level, false);
+      if (id !== run.current) return;
       setTurns((prev) => [...prev.slice(0, history.length), { role: 'ai', text: r.reply }]);
       logActivity({ spokenTurns: 1 });
       if (autoSpeak) speak(r.reply).catch(() => {});
     } catch (e) {
-      setErr((e as Error).message);
+      if (id === run.current) setErr((e as Error).message);
     } finally {
-      setBusy(false);
+      if (id === run.current) setBusy(false);
     }
   };
+
+  const cancelReply = () => {
+    run.current++;
+    setBusy(false);
+    setErr('Ответ собеседника отменён.');
+  };
+
+  /** The last turn is the learner's and no answer came: ask again. */
+  const awaitingReply = !busy && !summary && turns[turns.length - 1]?.role === 'user';
 
   const micToggle = async () => {
     if (mic.state === 'recording') {
@@ -206,10 +225,22 @@ export function ConversationPanel({
             )}
           </div>
         ))}
-        {busy && <AiSpinner text={checking ? 'Проверяю реплики и готовлю разбор…' : 'Собеседник думает…'} />}
+        {busy && (
+          <AiSpinner
+            text={checking ? 'Проверяю реплики и готовлю разбор…' : 'Собеседник думает…'}
+            slowNote={checking ? undefined : 'пробую другую модель; можно отменить и повторить'}
+            slowAfter={checking ? 45 : 20}
+            onCancel={checking ? undefined : cancelReply}
+          />
+        )}
         <div ref={endRef} />
       </div>
       <ErrorBox error={mic.error || err} />
+      {awaitingReply && (
+        <button className="btn" onClick={() => askReply(turns)}>
+          🔄 Повторить запрос ответа
+        </button>
+      )}
       {!summary && (
         <>
           <div className="mic-row">

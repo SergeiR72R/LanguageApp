@@ -305,6 +305,9 @@ export async function analyseConversation(level: Level, history: ConversationTur
 }
 
 /** The partner's reply. With `analyse`, the learner's last turn is also checked right away (otherwise: analyseConversation at the end). */
+/** A conversation partner's reply is short: a model that needs longer is stuck – the next one answers. */
+const REPLY_TIMEOUT_MS = 25_000;
+
 export async function conversationTurn(system: string, history: ConversationTurn[], level: Level = 'B1', analyse = true): Promise<TurnResult> {
   const messages: ChatMessage[] = [
     { role: 'system', content: system },
@@ -316,7 +319,7 @@ export async function conversationTurn(system: string, history: ConversationTurn
   const lastAi = [...history].reverse().find((t) => t.role === 'ai')?.text ?? '';
 
   const replyTask = (async () => {
-    let reply = (await chat(messages, 0.8)).trim().replace(/^["„“»«]+|["“”«»]+$/g, '');
+    let reply = (await chat(messages, 0.8, REPLY_TIMEOUT_MS)).trim().replace(/^["„“»«]+|["“”«»]+$/g, '');
     if (isEcho(reply, history)) {
       reply = (
         await chat(
@@ -330,6 +333,7 @@ export async function conversationTurn(system: string, history: ConversationTurn
             },
           ],
           0.9,
+          REPLY_TIMEOUT_MS,
         )
       ).trim();
     }
