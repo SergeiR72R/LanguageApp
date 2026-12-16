@@ -313,3 +313,31 @@ export interface RektionItem {
   /** typical mistake of Russian speakers (Russian), optional */
   noteRu?: string;
 }
+
+/** Hebrew verb patterns (binyanim). */
+export type Binyan = 'paal' | 'nifal' | 'piel' | 'pual' | 'hifil' | 'hufal' | 'hitpael';
+
+/** Full conjugation of one Hebrew verb (with nikud, same spelling conventions as the course vocab). */
+export interface HeConjugation {
+  /** infinitive exactly as in the course vocab, e.g. "לְדַבֵּר" */
+  inf: string;
+  ru: string;
+  /** root with hyphens, e.g. "ד-ב-ר" */
+  root: string;
+  binyan: Binyan;
+  /** weak class if any, e.g. "ל״ה", "ע״ו", "פ״נ", "פ״י", "פ״א", "גְּרוֹנִית" */
+  gizra?: string;
+  level: Level;
+  /** present: m.sg, f.sg, m.pl, f.pl */
+  present: string[];
+  /** past: אֲנִי, אַתָּה, אַתְּ, הוּא, הִיא, אֲנַחְנוּ, אַתֶּם, אַתֶּן, הֵם/הֵן */
+  past: string[];
+  /** future: אֲנִי, אַתָּה, אַתְּ, הוּא, הִיא, אֲנַחְנוּ, אַתֶּם/אַתֶּן, הֵם/הֵן */
+  future: string[];
+  /** imperative: m.sg, f.sg, pl — omitted for verbs without one (passive binyanim, modal verbs) */
+  imperative?: string[];
+  /** forms come from two binyanim (לְהַגִּיד: present/past from אָמַר): not asked in «which binyan?» */
+  mixed?: boolean;
+  /** irregularities worth knowing, in Russian */
+  noteRu?: string;
+}

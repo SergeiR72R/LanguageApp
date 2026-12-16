@@ -157,7 +157,7 @@ const HE_TITLES: Record<string, string> = {
   abc: 'אָלֶף־בֵּית', a1: 'A1 – סִיַּמְתִּי', a2: 'A2 – סִיַּמְתִּי', b1: 'B1 – סִיַּמְתִּי',
   'streak-3': 'שְׁלוֹשָׁה בִּרְצִיפוּת', 'streak-7': 'שָׁבוּעַ שָׁלֵם', 'streak-30': 'מָרָתוֹן שֶׁל חֹדֶשׁ', 'streak-100': 'בִּלְתִּי נִתָּן לַעֲצִירָה',
   'words-100': 'אוֹסֵף מִלִּים', 'words-500': 'מִקְצוֹעַן מִלִּים', 'words-1500': 'מִלּוֹן מְהַלֵּךְ',
-  'verbs-50': 'מֻמְחֶה לְמִלּוֹת יַחַס', 'verbs-200': 'אַלּוּף הַפְּעָלִים', 'mature-100': 'זָכוּר הֵיטֵב',
+  'verbs-50': 'מֻמְחֶה לַפְּעָלִים', 'verbs-200': 'אַלּוּף הַפְּעָלִים', 'mature-100': 'זָכוּר הֵיטֵב',
   'answers-1000': 'אֶלֶף תְּשׁוּבוֹת', 'talk-50': 'פַּטְפְּטָן', 'write-1000': 'עֵט נוֹבֵעַ', 'writing-90': 'כִּמְעַט בְּלִי טָעֻיּוֹת',
   'mistakes-20': 'לוֹמְדִים מִטָּעֻיּוֹת', 'exam-pass': 'מוּכָן לַמִּבְחָן', 'exam-all': 'הַתְּעוּדָה קְרוֹבָה',
   'goal-day': 'יַעַד יוֹמִי', 'big-day': 'יוֹם שֶׁל כּוֹחַ',
@@ -172,6 +172,13 @@ export const ACHIEVEMENTS: Achievement[] =
           ? {
               desc: 'Освоить алеф-бет: печатные и прописные буквы, огласовки (юниты A1 1–4)',
               check: (s: Stats) => ['a1-01', 'a1-02', 'a1-03', 'a1-04'].every((id) => s.units[id]?.completed),
+            }
+          : {}),
+        // Hebrew verbs are learned with full conjugation tables (binyanim) or with their prepositions
+        ...(a.id === 'verbs-50' || a.id === 'verbs-200'
+          ? {
+              desc: `${a.id === 'verbs-50' ? 50 : 200} глаголов в изучении (биньяны или предлоги)`,
+              check: (s: Stats) => Object.values(s.cards).filter((c) => c.kind === 'rektion' || c.kind === 'conj').length >= (a.id === 'verbs-50' ? 50 : 200),
             }
           : {}),
       }))

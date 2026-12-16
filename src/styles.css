@@ -736,3 +736,15 @@ details > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 .flag-emoji { font-size: 1.1rem; line-height: 1; }
 /* Hebrew topic in the heading, its Russian name on its own line (mixed directions on one line read badly) */
 .lang-he .topic-ru { display: block; margin-top: 4px; }
+
+/* Hebrew conjugation tables */
+.conj-card .verb-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.conj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 10px; margin-top: 10px; }
+.conj-block { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
+.conj-head { font-weight: 600; font-size: 0.9rem; margin-bottom: 4px; }
+.conj-table { width: 100%; border-collapse: collapse; }
+.conj-table td { padding: 2px 4px; vertical-align: baseline; }
+.conj-person { color: var(--muted); white-space: nowrap; font-size: 0.9rem; }
+.conj-table td:last-child { white-space: nowrap; }
+.conj-form { font-size: 1.15rem; font-weight: 600; }
+.conj-card.big .conj-form { font-size: 1.3rem; }

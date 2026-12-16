@@ -11,6 +11,8 @@ import { reviewOverloaded } from "../lib/daily";
 import { ExerciseSession } from "../components/ExerciseSession";
 import { SpeakButton } from "../components/Speak";
 import { Card, Pill, ProgressBar } from "../components/ui";
+import { conjugations } from "../content";
+import { HebrewVerbs } from "./HebrewVerbs";
 
 function VerbCard({ r, big }: { r: RektionEntry; big?: boolean }) {
   return (
@@ -45,7 +47,7 @@ function VerbCard({ r, big }: { r: RektionEntry; big?: boolean }) {
   );
 }
 
-export function Verbs() {
+function RektionTrainer() {
   const s = useStore();
   const [batch, setBatch] = useState<RektionEntry[] | null>(null);
   const [phase, setPhase] = useState<"learn" | "quiz" | "done">("learn");
@@ -265,4 +267,10 @@ export function Verbs() {
       </Card>
     </div>
   );
+}
+
+/** German: verbs with prepositions/cases. Hebrew: binyanim and tenses first, prepositions as a second tab. */
+export function Verbs() {
+  if (isHebrew() && conjugations.length) return <HebrewVerbs rektion={<RektionTrainer />} />;
+  return <RektionTrainer />;
 }

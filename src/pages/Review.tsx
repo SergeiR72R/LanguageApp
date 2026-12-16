@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getRektion, getUnit, practiceExercises } from '../content';
+import { getConjugation, getRektion, getUnit, practiceExercises } from '../content';
+import { conjReviewExercise } from '../lib/conj';
 import { rektionExercise } from '../lib/rektion';
 import { checkAnswer, shuffle, type CheckResult } from '../lib/grading';
 import type { Grade } from '../lib/srs';
@@ -320,6 +321,12 @@ export function Review() {
               <div className="stat-num">{byKind('rektion')}</div>
               <div className="stat-cap">глаголы с предлогами</div>
             </div>
+            {isHebrew() && (
+              <div className="stat">
+                <div className="stat-num">{byKind('conj')}</div>
+                <div className="stat-cap">формы глаголов</div>
+              </div>
+            )}
             <div className="stat">
               <div className="stat-num">{byKind('mistake')}</div>
               <div className="stat-cap">ваши ошибки</div>
@@ -430,6 +437,22 @@ export function Review() {
               onDone={(o) => grade(o.correct ? 2 : 0)}
             />
           </>
+        )}
+        {c.kind === 'conj' && getConjugation(c.conjId ?? c.id) && (
+          <>
+            <div className="tiny muted">🔗 Биньяны и времена</div>
+            <ExerciseView
+              key={c.id + pos}
+              ex={conjReviewExercise(getConjugation(c.conjId ?? c.id)!, c.srs.reps, pos)}
+              seed={pos}
+              onDone={(o) => grade(o.correct ? 2 : 0)}
+            />
+          </>
+        )}
+        {c.kind === 'conj' && !getConjugation(c.conjId ?? c.id) && (
+          <button className="btn" onClick={() => grade(3)}>
+            Пропустить
+          </button>
         )}
         {c.kind === 'rektion' && !getRektion(c.rektionId ?? c.id) && (
           <button className="btn" onClick={() => grade(3)}>

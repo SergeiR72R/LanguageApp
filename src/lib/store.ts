@@ -84,7 +84,7 @@ export interface UnitProgress {
   completedDate?: string;
 }
 
-export type CardKind = 'vocab' | 'grammar' | 'mistake' | 'rektion';
+export type CardKind = 'vocab' | 'grammar' | 'mistake' | 'rektion' | 'conj';
 
 export interface Card {
   id: string;
@@ -96,6 +96,8 @@ export interface Card {
   bank?: boolean;
   /** verb government entry id (kind 'rektion') */
   rektionId?: string;
+  /** Hebrew verb conjugation entry id (kind 'conj') */
+  conjId?: string;
   srs: SrsState;
   added: string;
 }

@@ -103,7 +103,9 @@ function itemView(item: PlanItem, due: number): { icon: string; title: string; s
     case 'words':
       return { icon: '🆕', title: 'Слова дня', sub: 'Новая порция из словаря курса · ~10 мин', to: '/words' };
     case 'verbs':
-      return { icon: '🔗', title: 'Управление глаголов', sub: isHebrew() ? 'Новые глаголы с предлогами · ~5 мин' : 'Новые глаголы с предлогами и падежами · ~5 мин', to: '/verbs' };
+      return isHebrew()
+        ? { icon: '🔗', title: 'Глаголы: биньяны и времена', sub: 'Новые глаголы с таблицами спряжения · ~5 мин', to: '/verbs' }
+        : { icon: '🔗', title: 'Управление глаголов', sub: 'Новые глаголы с предлогами и падежами · ~5 мин', to: '/verbs' };
     case 'exam':
       return { icon: '🎓', title: `Пробный экзамен ${lang().examShort(item.level)}`, sub: 'Уровень пройден — проверьте готовность к экзамену', to: '/exams' };
   }

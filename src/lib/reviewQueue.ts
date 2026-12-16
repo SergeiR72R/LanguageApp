@@ -23,6 +23,7 @@ export function contentKey(c: Card, mistakes: Mistake[]): string {
     if (m) return `m:${norm(m.correction)}`;
   }
   if (c.kind === 'rektion' && c.rektionId) return `r:${c.rektionId}`;
+  if (c.kind === 'conj' && c.conjId) return c.conjId;
   return c.id;
 }
 

@@ -1,6 +1,12 @@
 import { allUnits, getUnit } from '../content';
 import { wordQueue, wordsLeftToday } from './words';
 import { verbQueue, verbsLeftToday } from './verbs';
+import { conjQueue } from './conj';
+import { conjugations } from '../content';
+import { isHebrew } from './lang';
+
+/** Hebrew: new verbs are learned as conjugation tables (binyanim); German: verbs with prepositions. */
+const hasNewVerbs = (s: AppState) => (isHebrew() && conjugations.length ? conjQueue(s, 1).length > 0 : verbQueue(s, 1).length > 0);
 import { daysBetween, today } from './date';
 import { isLlmConfigured } from './ai/providers';
 import { currentUnitId, dueCards, type AppState, type PlanItem } from './store';
@@ -35,7 +41,7 @@ export function buildPlan(s: AppState): PlanItem[] {
   // today's plan works it off first instead of adding more.
   if (!reviewOverloaded(s, d)) {
     if (wordsLeftToday(s) > 0 && wordQueue(s, 1).length > 0) items.push({ kind: 'words' });
-    if (verbsLeftToday(s) > 0 && verbQueue(s, 1).length > 0) items.push({ kind: 'verbs' });
+    if (verbsLeftToday(s) > 0 && hasNewVerbs(s)) items.push({ kind: 'verbs' });
   }
 
   const cur = currentUnitId(s);
@@ -99,7 +105,7 @@ export function isPlanItemDone(s: AppState, item: PlanItem): boolean {
     case 'words':
       return wordsLeftToday(s) === 0 || wordQueue(s, 1).length === 0;
     case 'verbs':
-      return verbsLeftToday(s) === 0 || verbQueue(s, 1).length === 0;
+      return verbsLeftToday(s) === 0 || !hasNewVerbs(s);
     case 'exam':
       return s.examResults.some((r) => r.date === d && r.examId.startsWith(item.level.toLowerCase()));
   }

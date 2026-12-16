@@ -1,10 +1,10 @@
-import type { Exercise, Level, MockExam, PlacementItem, RektionItem, Unit, UnitMore, VocabItem } from './types';
+import type { Exercise, HeConjugation, Level, MockExam, PlacementItem, RektionItem, Unit, UnitMore, VocabItem } from './types';
 import { langCode, stripNikud } from '../lib/lang';
 
 // Each profile studies one language: German (./a1 … ./c1) or Hebrew (./he/a1 … ./he/b1). Only the course of this
 // page's profile is downloaded (top-level await of a separate chunk); module paths look the same in both ("./a1/u01.ts").
 const HE = langCode() === 'he';
-const { unitModules, wordModules, moreModules, examModules, rektionModules, placementModules } = HE
+const { unitModules, wordModules, moreModules, examModules, rektionModules, placementModules, conjugationModules } = HE
   ? await import('./he/course')
   : await import('./course-de');
 
@@ -143,6 +143,16 @@ export const rektionItems: RektionEntry[] = (() => {
   }
   return out;
 })();
+
+export type ConjEntry = HeConjugation & { id: string };
+
+/** Hebrew: full conjugation tables of the course verbs, A1 → B1, in course order. */
+export const conjugations: ConjEntry[] = Object.values(conjugationModules)
+  .flatMap((m) => m.conjugations)
+  .map((c) => ({ ...c, id: `c:${stripNikud(c.inf).trim()}` }))
+  .sort((a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level));
+const conjById = new Map(conjugations.map((c) => [c.id, c]));
+export const getConjugation = (id: string) => conjById.get(id);
 
 const rektionById = new Map(rektionItems.map((r) => [r.id, r]));
 export const getRektion = (id: string) => rektionById.get(id);
