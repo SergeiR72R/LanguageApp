@@ -49,3 +49,27 @@ it('separates the reply from the analysis and regenerates an echoed reply', asyn
   expect(calls).toContain('analysis');
   expect(r.errors).toHaveLength(0); // "errors" identical to the original are dropped
 });
+
+import { analyseConversation } from './prompts';
+it('checks all learner turns in one request after the conversation', async () => {
+  useStore.getState().setKey('groq', 'gsk_test');
+  const bodies: { messages: { content: string }[] }[] = [];
+  vi.stubGlobal('fetch', async (_u: string, init: { body: string }) => {
+    bodies.push(JSON.parse(init.body));
+    const content = JSON.stringify({ turns: [
+      { i: 1, errors: [], betterVersion: 'Ich heiße Anna.', tipRu: '' },
+      { i: 2, errors: [{ original: 'in Berlin wohnen ich', correction: 'ich wohne in Berlin', category: 'Wortstellung', explanationRu: 'x' }], betterVersion: 'Ich wohne in Berlin.', tipRu: '' },
+    ] });
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+  });
+  const fb = await analyseConversation('A1', [
+    { role: 'ai', text: 'Wie heißen Sie?' },
+    { role: 'user', text: 'Ich heiße Anna.' },
+    { role: 'ai', text: 'Wo wohnen Sie?' },
+    { role: 'user', text: 'in Berlin wohnen ich' },
+  ]);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].messages[1].content).toContain('2. Собеседник: «Wo wohnen Sie?»');
+  expect(fb.get(1)?.errors).toHaveLength(0);
+  expect(fb.get(3)?.errors[0].correction).toBe('ich wohne in Berlin');
+});

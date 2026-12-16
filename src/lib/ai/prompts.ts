@@ -243,6 +243,16 @@ function isEcho(reply: string, history: ConversationTurn[]): boolean {
 }
 
 /** Separate tutor request: analyse only the learner's last utterance (instructions in Russian → Russian explanations). */
+const utterancePromptDe = (level: Level) =>
+  `Ты опытный преподаватель немецкого языка для русскоговорящих (уровень ученика ${level}). Ученик устно ответил собеседнику; текст получен распознаванием речи.
+Найди ошибки ученика: грамматика, порядок слов, падежи, предлоги, окончания, выбор слов, неуместный регистр (например, «du» на собеседовании).
+НЕ считай ошибками: отсутствие знаков препинания, заглавные/строчные буквы, явно неверно распознанные слова.
+${ERROR_STYLE}
+ВАЖНО: поля "ruleRu" и "explanationRu" пиши ТОЛЬКО по-русски. "original" и "correction" — по-немецки.
+Если ошибок нет — пустой список.
+Ответь ТОЛЬКО JSON:
+{"errors":[{"original":"...","correction":"...","category":"${CATS}","ruleRu":"...","explanationRu":"..."}],"betterVersion":"вся реплика ученика в исправленном, естественном виде (по-немецки)","tipRu":"необязательный совет по-русски (полезное выражение), иначе пустая строка"}`;
+
 async function analyseUtterance(level: Level, question: string, answer: string): Promise<Omit<TurnResult, 'reply'>> {
   const r = await chatJson<Partial<TurnResult>>(
     [
@@ -250,14 +260,7 @@ async function analyseUtterance(level: Level, question: string, answer: string):
         role: 'system',
         content: isHebrew()
           ? HE.analyseUtterance(level, CATS)
-          : `Ты опытный преподаватель немецкого языка для русскоговорящих (уровень ученика ${level}). Ученик устно ответил собеседнику; текст получен распознаванием речи.
-Найди ошибки ученика: грамматика, порядок слов, падежи, предлоги, окончания, выбор слов, неуместный регистр (например, «du» на собеседовании).
-НЕ считай ошибками: отсутствие знаков препинания, заглавные/строчные буквы, явно неверно распознанные слова.
-${ERROR_STYLE}
-ВАЖНО: поля "ruleRu" и "explanationRu" пиши ТОЛЬКО по-русски. "original" и "correction" — по-немецки.
-Если ошибок нет — пустой список.
-Ответь ТОЛЬКО JSON:
-{"errors":[{"original":"...","correction":"...","category":"${CATS}","ruleRu":"...","explanationRu":"..."}],"betterVersion":"вся реплика ученика в исправленном, естественном виде (по-немецки)","tipRu":"необязательный совет по-русски (полезное выражение), иначе пустая строка"}`,
+          : utterancePromptDe(level),
       },
       { role: 'user', content: `Реплика собеседника: «${question}»\nОтвет ученика: «${answer}»` },
     ],
@@ -271,7 +274,38 @@ ${ERROR_STYLE}
   };
 }
 
-export async function conversationTurn(system: string, history: ConversationTurn[], level: Level = 'B1'): Promise<TurnResult> {
+export interface TurnFeedback {
+  errors: AiError[];
+  betterVersion: string;
+  tipRu: string;
+}
+
+/** After the conversation: one request analyses every learner turn (numbered, with the partner line it answered). */
+export async function analyseConversation(level: Level, history: ConversationTurn[]): Promise<Map<number, TurnFeedback>> {
+  const items = history.flatMap((t, idx) => (t.role === 'user' ? [{ idx, question: [...history.slice(0, idx)].reverse().find((x) => x.role === 'ai')?.text ?? '', answer: t.text }] : []));
+  const out = new Map<number, TurnFeedback>();
+  if (!items.length) return out;
+  const single = isHebrew() ? HE.analyseUtterance(level, CATS) : utterancePromptDe(level);
+  const system = `${single.split('Ответь ТОЛЬКО JSON:')[0].replace('Ученик устно ответил собеседнику', 'Ученик провёл устный диалог; ниже пронумерованы ВСЕ его реплики, каждая вместе с репликой собеседника, на которую он отвечал')}Проверь КАЖДУЮ реплику ученика отдельно.
+Ответь ТОЛЬКО JSON:
+{"turns":[{"i":номер реплики,"errors":[{"original":"...","correction":"...","category":"${CATS}","ruleRu":"...","explanationRu":"..."}],"betterVersion":"вся реплика ученика в исправленном, естественном виде","tipRu":"необязательный совет по-русски (полезное выражение), иначе пустая строка"}]} — для КАЖДОГО номера ровно один элемент.`;
+  const r = await chatJson<{ turns?: { i?: number; errors?: unknown; betterVersion?: string; tipRu?: string }[] }>(
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: items.map((x, n) => `${n + 1}. Собеседник: «${x.question}»\n   Ученик: «${x.answer}»`).join('\n') },
+    ],
+    0.2,
+    'medium',
+  );
+  for (const t of Array.isArray(r.turns) ? r.turns : []) {
+    const item = items[Number(t.i) - 1];
+    if (item) out.set(item.idx, { errors: sanitizeErrors(t.errors), betterVersion: String(t.betterVersion ?? ''), tipRu: String(t.tipRu ?? '') });
+  }
+  return out;
+}
+
+/** The partner's reply. With `analyse`, the learner's last turn is also checked right away (otherwise: analyseConversation at the end). */
+export async function conversationTurn(system: string, history: ConversationTurn[], level: Level = 'B1', analyse = true): Promise<TurnResult> {
   const messages: ChatMessage[] = [
     { role: 'system', content: system },
     // many models expect the dialogue to start with a user turn
@@ -302,7 +336,8 @@ export async function conversationTurn(system: string, history: ConversationTurn
     return reply;
   })();
   // analysis is optional: a failure there must not break the conversation
-  const analysisTask = analyseUtterance(level, lastAi, lastUser).catch(() => ({ errors: [], betterVersion: '', tipRu: '' }));
+  const none = { errors: [], betterVersion: '', tipRu: '' };
+  const analysisTask = analyse ? analyseUtterance(level, lastAi, lastUser).catch(() => none) : Promise.resolve(none);
 
   const [reply, analysis] = await Promise.all([replyTask, analysisTask]);
   return { reply: reply || (isHebrew() ? 'סליחה, אתה יכול להגיד את זה שוב?' : 'Entschuldigung, können Sie das noch einmal sagen?'), ...analysis };

@@ -1,4 +1,4 @@
-import type { ChoiceExercise, Unit, VocabItem } from '../content/types';
+import type { ChoiceExercise, GapExercise, Unit, VocabItem } from '../content/types';
 import { allUnits, wordBank } from '../content';
 import { shuffle } from './grading';
 import { isHebrew, lang } from './lang';
@@ -23,6 +23,37 @@ export function vocabChoiceFrom(list: VocabItem[], idx: number, seed = idx): Cho
     options,
     answer: options.indexOf(withArticle(v)),
     explanationRu: `${withArticle(v)}${v.plural ? ` (мн. ч. ${v.plural})` : ''}${v.forms ? ` — ${v.forms}` : ''}. Пример: ${v.example}`,
+  };
+}
+
+const iso = (x: string) => (isHebrew() ? `\u2068${x}\u2069` : x);
+
+/** de → ru multiple choice ("what does it mean?"): recognition, the easier direction. */
+export function meaningChoiceFrom(list: VocabItem[], idx: number, seed = idx): ChoiceExercise {
+  const v = list[idx];
+  const pool = list.filter((x, k) => k !== idx && x.ru !== v.ru);
+  const same = pool.filter((x) => x.pos === v.pos);
+  const distract = shuffle(same.length >= 3 ? same : pool, seed).slice(0, 3);
+  const options = shuffle([v, ...distract], seed + 1).map((x) => x.ru);
+  return {
+    type: 'choice',
+    // Hebrew: isolate the word (and start the explanation in Russian) so the line keeps left-to-right order
+    prompt: `Что значит «${iso(withArticle(v))}»?`,
+    options,
+    answer: options.indexOf(v.ru),
+    explanationRu: `«${v.ru}» — ${iso(withArticle(v))}. Пример: ${iso(v.example)}`,
+  };
+}
+
+/** ru → de, typed from memory: the hardest and most effective direction. Article optional (it is trained separately). */
+export function spellWord(v: VocabItem): GapExercise {
+  const first = [...v.de][0];
+  return {
+    type: 'gap',
+    prompt: `«${v.ru}» — ___`,
+    answers: v.article ? [withArticle(v), v.de] : [v.de],
+    hintRu: `Напишите ${lang().inRu}; начинается на «${first}…»${v.article ? ', артикль можно не писать' : ''}`,
+    explanationRu: `${withArticle(v)}. Пример: ${v.example}`,
   };
 }
 

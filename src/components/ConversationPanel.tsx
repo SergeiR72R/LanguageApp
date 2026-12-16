@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Level } from '../content/types';
 import { useStore } from '../lib/store';
 import {
+  analyseConversation,
   conversationSystemPrompt,
   conversationTurn,
   summarizeConversation,
@@ -53,6 +54,7 @@ export function ConversationPanel({
 }) {
   const [turns, setTurns] = useState<ConversationTurn[]>([{ role: 'ai', text: opener }]);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [err, setErr] = useState('');
   const [typed, setTyped] = useState('');
   const [summary, setSummary] = useState<ConversationSummary | null>(null);
@@ -86,12 +88,9 @@ export function ConversationPanel({
     void pron?.then((p) => p && setTurns((prev) => prev.map((t, i) => (i === idx ? { ...t, pron: p } : t)))).catch(() => {});
     setBusy(true);
     try {
-      const r = await conversationTurn(system, history, level);
-      setTurns((prev) => [
-        ...prev.slice(0, history.length).map((t, i) => (i === idx ? { ...t, errors: r.errors, betterVersion: r.betterVersion, tipRu: r.tipRu } : t)),
-        { role: 'ai', text: r.reply },
-      ]);
-      addMistakes(r.errors.map((e) => ({ ...e, source: 'speaking' as const, unitId })));
+      // the learner's turns are checked together once the conversation is over (button «Завершить и проверить»)
+      const r = await conversationTurn(system, history, level, false);
+      setTurns((prev) => [...prev.slice(0, history.length), { role: 'ai', text: r.reply }]);
       logActivity({ spokenTurns: 1 });
       if (autoSpeak) speak(r.reply).catch(() => {});
     } catch (e) {
@@ -110,17 +109,27 @@ export function ConversationPanel({
 
   const finish = async () => {
     setBusy(true);
+    setChecking(true);
     setErr('');
     stopSpeaking();
     try {
-      const s = await summarizeConversation(level, topic, turns);
+      // overall assessment and the check of every turn run side by side
+      const [s, fb] = await Promise.all([
+        summarizeConversation(level, topic, turns),
+        analyseConversation(level, turns).catch(() => null),
+      ]);
+      const checked = fb ? turns.map((t, i) => (fb.has(i) ? { ...t, ...fb.get(i)! } : t)) : turns;
+      setTurns(checked);
+      if (fb) addMistakes([...fb.values()].flatMap((f) => f.errors.map((e) => ({ ...e, source: 'speaking' as const, unitId }))));
+      else setErr('Не удалось проверить отдельные реплики — общий разбор ниже. Попробуйте позже ещё раз начать разговор.');
       setSummary(s);
       addConversation({ unitId, topic, turns: userTurns, summary: s });
-      onFinished?.(s, userTurns, turns);
+      onFinished?.(s, userTurns, checked);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setBusy(false);
+      setChecking(false);
     }
   };
 
@@ -197,7 +206,7 @@ export function ConversationPanel({
             )}
           </div>
         ))}
-        {busy && <AiSpinner text={summary ? 'Готовлю разбор…' : 'Собеседник думает…'} />}
+        {busy && <AiSpinner text={checking ? 'Проверяю реплики и готовлю разбор…' : 'Собеседник думает…'} />}
         <div ref={endRef} />
       </div>
       <ErrorBox error={mic.error || err} />
@@ -226,8 +235,8 @@ export function ConversationPanel({
               ➤
             </button>
           </form>
-          <button className="btn ghost" disabled={busy || userTurns < 2} onClick={finish}>
-            Завершить и получить разбор {userTurns < minTurns ? `(рекомендуется ≥ ${minTurns} реплик)` : ''}
+          <button className={`btn ${userTurns >= minTurns ? 'primary' : 'ghost'}`} disabled={busy || userTurns < 2} onClick={finish}>
+            ✅ Завершить и проверить {userTurns < minTurns ? `(рекомендуется ≥ ${minTurns} реплик)` : ''}
           </button>
         </>
       )}
